@@ -25,6 +25,8 @@ minimumReleaseAge: 0
 # AJV allows the patched 3.x line, but Dependabot cannot update this transitive
 # lockfile entry on its own. Keep the local toolchain off the vulnerable builds.
 overrides:
+  # Patch Windows batch-file command injection in Remotion's execa dependency.
+  cross-spawn: 7.1.0
   fast-uri: 3.1.9
   # js-yaml@4.3.1 comes in transitively through @remotion/cli -> @svgr/core ->
   # cosmiconfig, three levels down from a dep Dependabot won't reach. 4.3.2
