@@ -40,7 +40,7 @@ overrides:
   dompurify: 3.4.17
   # Patch collection-validation and glob-pattern resource exhaustion.
   zod: 4.6.6
-  minimatch: 11.0.9
+  minimatch: 11.0.10
   # GHSA-37g9-w4hg-h9qr and GHSA-6jpm-p5cq-9q44 affect Remotion tooling.
   ws@8: 8.23.0
   terser@5: 5.51.3

@@ -95,3 +95,15 @@ test("Remotion minifier excludes source content when requested", async () => {
   assert.equal(JSON.parse(result.map).sourcesContent, undefined);
   assert.ok(result.code.includes("console.log"));
 });
+
+// GHSA-3924-r96c-gp9w: own prototype keys must not poison later cached matches.
+test("minimatch cache ignores an own __proto__ option", () => {
+  const { minimatch, Minimatch } = common("minimatch");
+  const pattern = "magic-own-proto-dec2";
+  const file = pattern.toUpperCase();
+  const options = JSON.parse('{"__proto__":{"nocase":true}}');
+  assert.equal(new Minimatch(pattern, options).match(file), false);
+  assert.equal(minimatch(file, pattern, options), false);
+  assert.equal(minimatch(file, pattern), false);
+  assert.equal(minimatch(file, pattern, {}), false);
+});
