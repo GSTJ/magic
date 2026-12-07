@@ -37,7 +37,7 @@ overrides:
   postcss-selector-parser: 7.1.6
   source-map-js: 1.2.2
   tinypool: 2.2.0
-  dompurify: 3.4.17
+  dompurify: 3.5.0
   # Patch collection-validation and glob-pattern resource exhaustion.
   zod: 4.6.6
   minimatch: 11.0.10
