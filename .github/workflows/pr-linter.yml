@@ -4,12 +4,13 @@ name: 🧹 PR Linter
 # derives versions from conventional commits since the last tag. The title is
 # therefore the release input, and this is where it gets linted.
 #
-# `pull_request_target` so the check also runs with a usable token on forks.
-# Safe here: no checkout, the action only reads the PR title.
+# Plain `pull_request`: GitHub now blocks `pull_request_target` on public repos
+# by default, and the action only reads the PR title, which the read-only
+# token on fork PRs can do. No checkout either way.
 
 on:
-  pull_request_target:
-    types: [opened, edited, synchronize]
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
 
 permissions:
   pull-requests: read
