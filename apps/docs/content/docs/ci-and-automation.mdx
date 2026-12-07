@@ -40,9 +40,13 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    secrets:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
+
+Auth is npm trusted publishing (OIDC), with provenance attached by npm. Register a GitHub Actions
+trusted publisher on the package's npmjs.com settings with the caller's repo and the caller's
+workflow filename (npm matches the calling workflow, not this one), and set
+`npm: { skipChecks: true }` in the release-it config. Passing an `NPM_TOKEN` secret still uses token
+auth for repos that have not moved yet.
 
 ## e2e-ios.yml
 
