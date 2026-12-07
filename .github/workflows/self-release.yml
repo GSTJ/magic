@@ -12,6 +12,14 @@ name: 🏷 Release (this repo)
 # Moving `v1` advances the reusable workflow, and its `$/` references load this
 # repo's composite actions from the same commit.
 #
+# Publishing goes through npm trusted publishing (OIDC), with no NPM_TOKEN.
+# Every package in packages/* has a trusted publisher on npmjs.com naming
+# GSTJ/magic and this file, `self-release.yml`, with no environment. Renaming
+# this file or adding an environment breaks publishing until each package's
+# trusted publisher is updated to match. pnpm 11 does the OIDC exchange inside
+# `pnpm publish` itself (it does not shell out to npm), so the npm on the runner
+# does not matter here.
+#
 # It deliberately does not go through the reusable ci.yml. The release checks
 # exercise the composite directly from the working tree.
 
@@ -33,6 +41,9 @@ on:
 
 permissions:
   contents: write
+  # npm trusted publishing and the provenance signature both need the run's
+  # OIDC token.
+  id-token: write
 
 concurrency:
   group: magic-self-release
@@ -67,8 +78,6 @@ jobs:
 
       - name: 🔎 What needs publishing
         id: registry
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
           pending=""
@@ -87,9 +96,6 @@ jobs:
           if [ -z "$pending" ]; then
             echo "can-publish=skip" >> "$GITHUB_OUTPUT"
             echo "No package version changed; this release is workflows and actions only." >> "$GITHUB_STEP_SUMMARY"
-          elif [ -z "${NPM_TOKEN:-}" ]; then
-            echo "can-publish=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::$pending would be published, but this repository has no NPM_TOKEN secret."
           else
             echo "can-publish=true" >> "$GITHUB_OUTPUT"
           fi
@@ -97,16 +103,17 @@ jobs:
       - name: 📦 Publish changed packages
         id: publish
         if: steps.plan.outputs.release == 'true' && steps.registry.outputs.can-publish == 'true' && !inputs.dry-run
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
-          npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
           # pnpm skips any package whose version is already on the registry, so
           # this is exactly "publish what changed" with no bookkeeping, and it
           # rewrites the workspace: protocol on the way out.
-          pnpm -r publish --access public --no-git-checks --report-summary
+          #
+          # No token anywhere: for each package pnpm swaps the run's OIDC token
+          # for a short-lived publish token. `--provenance` makes the signed
+          # attestation mandatory instead of best effort, so a run that cannot
+          # sign fails rather than shipping a version without one.
+          pnpm -r publish --access public --no-git-checks --provenance --report-summary
           if [ -f pnpm-publish-summary.json ]; then
             {
               echo "### Published"
@@ -148,10 +155,3 @@ jobs:
       - name: 💤 Nothing to release
         if: steps.plan.outputs.release != 'true'
         run: echo "${{ steps.plan.outputs.reason }}" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: ❌ Report missing npm auth
-        if: steps.registry.outputs.can-publish == 'false' && !inputs.dry-run
-        run: |
-          echo "::error::Tagged, but ${{ steps.registry.outputs.pending }} was not published: this repository has no NPM_TOKEN secret."
-          echo "Add an npm automation token under Settings -> Secrets and variables -> Actions -> New repository secret, named NPM_TOKEN, then re-run this job. The tag is already correct; a re-run publishes whatever the registry is still missing." >&2
-          exit 1

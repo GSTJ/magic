@@ -905,8 +905,9 @@ The syntax is available on GitHub.com, and self-hosted runners need version
 
 Releases happen in [`self-release.yml`](./self-release.yml) on
 every push to `main`: it runs the full check chain, publishes any package whose
-version is not on npm yet, cuts `vX.Y.Z` from the conventional commits since the
-last tag, and moves `v1`.
+version is not on npm yet (through npm trusted publishing, so the packages'
+trusted publishers name this filename), cuts `vX.Y.Z` from the conventional
+commits since the last tag, and moves `v1`.
 
 ### Required checks
 
