@@ -3,6 +3,18 @@
 Versions are per package. This file records rounds, because the packages ship
 together and most of what a consumer needs to know spans more than one of them.
 
+## v2.1.2
+
+This repo's own release, `self-release.yml`, publishes through npm trusted
+publishing (OIDC) now, with provenance on every version. The `NPM_TOKEN`
+secret is no longer read. Every package gets a patch bump with no code change,
+so the first OIDC run publishes all ten and keeps the new trusted publishers
+from expiring unused: `magic-codemods@1.1.7`, `magic-docs@1.0.6`,
+`magic-observability@1.0.6`, `magic-oxfmt-config@1.2.6`,
+`magic-oxlint-config@3.0.1`, `magic-oxlint-plugin@1.2.5`,
+`magic-readmes@1.0.4`, `magic-theme@0.4.5`, `magic-tsconfig@1.2.5` and
+`magic-video@1.0.3`. Nothing to do in consumers.
+
 ## v2.1.0
 
 `release.yml` publishes through npm trusted publishing (OIDC) when the caller
