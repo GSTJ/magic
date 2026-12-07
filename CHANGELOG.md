@@ -3,6 +3,21 @@
 Versions are per package. This file records rounds, because the packages ship
 together and most of what a consumer needs to know spans more than one of them.
 
+## v2.1.0
+
+`release.yml` publishes through npm trusted publishing (OIDC) when the caller
+passes no `NPM_TOKEN`. The secret is optional now, and passing it keeps the old
+token path, so callers that have not moved yet keep releasing. npm stops
+accepting bypass-2FA tokens for publishing in January 2027, which is the
+deadline for that move. On the OIDC path the workflow installs the latest npm
+11 when the runner's npm is older than 11.5.1, and fails early on Node older
+than 22.14.0. npm attaches provenance on its own.
+
+Consumers: register a GitHub Actions trusted publisher on npmjs.com with your
+repo and your own workflow filename (npm matches the caller, not
+`GSTJ/magic`'s file), set `npm: { skipChecks: true }` in the release-it config,
+keep `id-token: write`, then drop the `NPM_TOKEN` secret from the call.
+
 ## v2.0.6
 
 Updated the docs site to Next.js 16.4.5 to address the November security

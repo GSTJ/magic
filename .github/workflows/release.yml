@@ -7,11 +7,30 @@ name: 🚀 Release
 #   jobs:
 #     release:
 #       uses: GSTJ/magic/.github/workflows/release.yml@v1
-#       secrets:
-#         NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 #       permissions:
 #         contents: write
 #         id-token: write
+#
+# Auth is npm trusted publishing (OIDC) by default. No NPM_TOKEN, nothing to
+# rotate, and npm attaches provenance on its own for a public repo. Three things
+# have to be true for it to work, and none of them are optional:
+#
+#   1. The package has a trusted publisher on npmjs.com (package Settings ->
+#      Trusted publishing -> GitHub Actions) naming the caller's repo and the
+#      CALLER's workflow file, e.g. `release.yml`. npm matches the workflow the
+#      run started from, never this reusable one, so registering
+#      `GSTJ/magic`'s filename does nothing.
+#   2. The caller grants `id-token: write` (above). A called workflow cannot
+#      exceed the caller's grant, and npm docs ask for it on both sides.
+#   3. The caller's release-it config sets `npm: { skipChecks: true }`.
+#      release-it's pre-flight runs `npm whoami`, and before the publish itself
+#      there is no token for it to see, so without the flag it stops at "Not
+#      authenticated with npm" without ever trying.
+#
+# Passing an NPM_TOKEN secret still works and keeps the old token path, so a
+# caller that has not set up its trusted publisher yet is not broken by this.
+# Bypass-2FA tokens stop publishing in January 2027 though, so treat it as the
+# migration window, not an option.
 #
 # This repo does not publish itself through this workflow — its packages ship
 # from self-release.yml, which also moves the tags consumers reference.
@@ -62,7 +81,8 @@ on:
         default: "ubuntu-latest"
     secrets:
       NPM_TOKEN:
-        required: true
+        description: "Legacy token auth. Omit it to publish through npm trusted publishing (OIDC)."
+        required: false
       GH_PAT:
         description: "Optional PAT so the version-bump commit can push past branch protection."
         required: false
@@ -103,9 +123,44 @@ jobs:
           pnpm-version: ${{ inputs.pnpm-version }}
           working-directory: ${{ inputs.working-directory }}
           install-command: ${{ inputs.install-command }}
-          # This job publishes, so the .npmrc is wanted here.
-          registry-url: "https://registry.npmjs.org"
+          # This job publishes, so the .npmrc is wanted here, but only on the
+          # token path. Under OIDC it would hold a `${NODE_AUTH_TOKEN}` with
+          # nothing behind it (setup-node fills in a placeholder), and npm needs
+          # no .npmrc to reach the default registry anyway.
+          registry-url: ${{ secrets.NPM_TOKEN != '' && 'https://registry.npmjs.org' || '' }}
           node-auth-token: ${{ secrets.NPM_TOKEN }}
+
+      # Trusted publishing needs npm 11.5.1 and Node 22.14.0 or newer. Node 22
+      # still bundles npm 10, so most callers land here on an npm that would
+      # quietly skip the OIDC exchange and fail the publish as unauthenticated.
+      # Only an older npm is replaced, and only by the latest 11.x: npm 12 drops
+      # Node versions that 11 still supports, and a newer npm the caller picked
+      # on purpose stays put. The token path is left exactly as it was.
+      - name: 🏗 npm for trusted publishing
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "${NPM_TOKEN:-}" ]; then
+            echo "::warning::Publishing with the NPM_TOKEN secret. Bypass-2FA tokens stop publishing in January 2027: add a trusted publisher on npmjs.com for this repo and the calling workflow's filename, set npm.skipChecks in the release-it config, then stop passing NPM_TOKEN."
+            exit 0
+          fi
+
+          # `x.y.z` -> one comparable number. Patch and minor stay under 1000.
+          num() { node -p "process.argv[1].split('.').slice(0,3).reduce((n,p)=>n*1000+parseInt(p,10),0)" "$1"; }
+
+          node_version=$(node -p 'process.versions.node')
+          if [ "$(num "$node_version")" -lt "$(num 22.14.0)" ]; then
+            echo "::error::npm trusted publishing needs Node 22.14.0 or newer, and this run has $node_version. Raise the caller's .nvmrc or node-version input."
+            exit 1
+          fi
+
+          npm_version=$(npm --version)
+          if [ "$(num "$npm_version")" -lt "$(num 11.5.1)" ]; then
+            echo "npm $npm_version predates trusted publishing, installing the latest npm 11."
+            npm install --global "npm@^11.5.1"
+          fi
+          echo "Publishing through npm trusted publishing with npm $(npm --version) on Node $node_version."
 
       - name: 🏗 Build
         if: inputs.build-command != ''
@@ -124,5 +179,9 @@ jobs:
         run: |
           git config --global user.email "$GIT_USER_EMAIL"
           git config --global user.name "$GIT_USER_NAME"
-          npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
+          # Token path only. With no token, npm swaps the run's OIDC identity
+          # for a short-lived publish token inside `npm publish` itself.
+          if [ -n "${NPM_TOKEN:-}" ]; then
+            npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
+          fi
           bash -euo pipefail -c "$RELEASE_COMMAND"

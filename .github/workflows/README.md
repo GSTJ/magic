@@ -860,14 +860,25 @@ jobs:
   release:
     uses: GSTJ/magic/.github/workflows/release.yml@v1
     # Required. A called workflow can't exceed the caller's grant, and the
-    # default GITHUB_TOKEN is read-only in new repos — without these the
-    # version-bump push and the provenance publish both fail.
+    # default GITHUB_TOKEN is read-only in new repos. Without these the
+    # version-bump push and the OIDC publish both fail.
     permissions:
       contents: write
       id-token: write
-    secrets:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
+
+The publish goes through npm trusted publishing, so there is no npm token to
+pass or rotate, and npm attaches provenance itself. Before the first release:
+
+1. On npmjs.com, open the package's Settings, add a GitHub Actions trusted
+   publisher, and enter the caller's repo and the caller's workflow filename
+   (the file above, e.g. `release.yml`). npm matches the workflow the run
+   started from, not this reusable one.
+2. Set `npm: { skipChecks: true }` in the caller's release-it config. Its
+   pre-flight `npm whoami` has no token to find under OIDC.
+
+Passing `secrets: NPM_TOKEN` still publishes with the token, for repos that have
+not moved yet. npm stops accepting bypass-2FA tokens for publishing in January 2027.
 
 ### Versions, and why never `@main`
 
