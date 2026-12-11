@@ -38,13 +38,16 @@ jobs:
 
       # The working-tree action, like self-ci.yml. This workflow never runs
       # through `workflow_call`, so `./` resolves against this repo.
-      - name: 🏗 Setup Node + pnpm
+      - name: 🏗 Setup Node + Bun
         uses: ./.github/actions/setup
+        with:
+          package-manager: bun
+          bun-version: canary
 
-      # turbo, not `pnpm --filter`, because the app imports magic-docs from the
-      # workspace and `next build` needs its `dist` on disk first.
+      # Packages first: the app imports magic-docs from the workspace and
+      # `next build` needs its `dist` on disk.
       - name: 📚 Build the docs site
-        run: pnpm exec turbo run build --filter=@magic/docs-site
+        run: bun run build:packages && bun run build:docs-site
 
       # include-hidden-files keeps public/.nojekyll, which magic-docs-init
       # writes. Without it GitHub runs the export through Jekyll, and Jekyll

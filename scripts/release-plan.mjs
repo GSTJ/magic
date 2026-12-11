@@ -4,19 +4,19 @@
  * The repo tag is what consumers reference — `GSTJ/magic/.github/workflows/ci.yml@v1`
  * and `GSTJ/magic/.github/actions/setup@v1` both resolve through it — so it has
  * to move on every release, independently of the npm package versions, which are
- * hand-bumped per package and published by `pnpm -r publish` only when the
+ * hand-bumped per package and published by the release workflow only when the
  * registry does not already have that version.
  *
  * Two consequences worth knowing:
  *
- *   - A docs-only release still cuts a patch tag. Tags are free, `pnpm publish`
+ *   - A docs-only release still cuts a patch tag. Tags are free, publishing
  *     no-ops on unchanged versions, and a repo where "the tag is behind main"
  *     is a state nobody can reason about.
  *   - With no `v*` tag at all, the base is the highest package version in
  *     `packages/*`, so the first automated release lands next to the packages
  *     rather than at v0.0.1.
  *
- * Run it standalone (`node scripts/release-plan.mjs`) to see the plan; it writes
+ * Run it standalone (`bun scripts/release-plan.mjs`) to see the plan; it writes
  * to $GITHUB_OUTPUT when that is set.
  */
 import { execFileSync } from "node:child_process";

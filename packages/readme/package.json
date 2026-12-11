@@ -33,11 +33,11 @@
     "access": "public"
   },
   "scripts": {
-    "lint": "oxlint",
-    "format": "oxfmt --check .",
-    "format:fix": "oxfmt .",
+    "lint": "bun lint --no-script",
+    "format": "bun fmt --no-script --check .",
+    "format:fix": "bun fmt --no-script .",
     "typecheck": "echo \"magic-readmes ships plain JS\"",
-    "test": "node --test test/*.test.mjs"
+    "test": "bun test ./test"
   },
   "devDependencies": {
     "magic-video": "workspace:*"

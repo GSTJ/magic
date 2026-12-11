@@ -65,11 +65,11 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "prepack": "pnpm run build",
-    "clean": "rm -rf dist .turbo",
-    "lint": "oxlint",
-    "test": "node --test test/*.test.mjs",
-    "typecheck": "tsc -p tsconfig.build.json --noEmit"
+    "prepack": "bun run build",
+    "clean": "rm -rf dist",
+    "lint": "bun lint --no-script",
+    "test": "bun test ./test",
+    "typecheck": "bun check --no-script -p tsconfig.build.json"
   },
   "devDependencies": {
     "@posthog/react": "^1.10.0",

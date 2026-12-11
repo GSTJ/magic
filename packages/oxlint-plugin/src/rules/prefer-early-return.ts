@@ -1,6 +1,8 @@
 import {
   defineOxlintRule,
   type EslintRuleModule,
+  fileText,
+  TRIVIA,
   type RuleContext,
 } from "../rule-api.ts";
 
@@ -33,6 +35,13 @@ const MESSAGE_ID = "preferEarlyReturn";
  * `&&`/`||` precedence and negation of the specific test expression, and a
  * blind `!(...)` wrapper produces worse code than the original.
  */
+/**
+ * The rule reports a function whose body is one `if`, so the file has to
+ * contain a `{` whose next token is `if`. A keyword cannot be spelled with an
+ * escape, so this has no "maybe" case.
+ */
+const BLOCK_OPENING_WITH_IF = new RegExp(String.raw`\{${TRIVIA}if\b`);
+
 export const preferEarlyReturn: EslintRuleModule = defineOxlintRule({
   meta: {
     type: "suggestion",
@@ -108,6 +117,8 @@ export const preferEarlyReturn: EslintRuleModule = defineOxlintRule({
       before() {
         const options = (context.options?.[0] ?? {}) as Options;
         maximumStatements = options.maximumStatements ?? 0;
+        const text = fileText(context);
+        return text === undefined || BLOCK_OPENING_WITH_IF.test(text);
       },
 
       FunctionDeclaration: checkFunctionBody,

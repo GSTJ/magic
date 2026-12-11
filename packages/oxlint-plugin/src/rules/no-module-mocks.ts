@@ -2,6 +2,8 @@ import {
   currentFilename,
   defineOxlintRule,
   type EslintRuleModule,
+  fileText,
+  mayMention,
   type RuleContext,
   unwrapCallee,
 } from "../rule-api.ts";
@@ -56,6 +58,22 @@ const CONDITIONAL_TYPES = new Set([
  * real module and almost certainly fails. The removal has to be paired with a
  * rewrite the fixer can't do.
  */
+/**
+ * Compiled test-file patterns, by source. The pattern is an option, so it can
+ * differ per file, but in practice a run sees one or two — and compiling one
+ * per linted file was the rule's whole cost outside test files.
+ */
+const compiledPatterns = new Map<string, RegExp>();
+
+const testFilePattern = (source: string): RegExp => {
+  let pattern = compiledPatterns.get(source);
+  if (!pattern) {
+    pattern = new RegExp(source);
+    compiledPatterns.set(source, pattern);
+  }
+  return pattern;
+};
+
 export const noModuleMocks: EslintRuleModule = defineOxlintRule({
   meta: {
     type: "suggestion",
@@ -94,10 +112,13 @@ export const noModuleMocks: EslintRuleModule = defineOxlintRule({
         objects = new Set(options.objects ?? DEFAULT_OBJECTS);
         methods = new Set(options.methods ?? DEFAULT_METHODS);
 
-        const pattern = new RegExp(
+        const pattern = testFilePattern(
           options.testFilePattern ?? DEFAULT_TEST_FILE_PATTERN,
         );
         isTestFile = pattern.test(currentFilename(context));
+        // Not a test file, or one that never names `vi`/`jest`: nothing to
+        // visit. `false` tells the linter to skip this rule for the file.
+        return isTestFile && mayMention(fileText(context), objects);
       },
 
       CallExpression(node: unknown) {

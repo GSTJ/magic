@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   lstatSync,
@@ -10,7 +10,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, it } from "node:test";
 
 const packageRoot = join(import.meta.dirname, "..");
 const cli = join(packageRoot, "dist", "cli.js");
@@ -32,15 +31,13 @@ describe("magic-docs-init", () => {
         "--public-dir",
         "static",
       ]);
-      assert.equal(first.status, 0, first.stderr);
-      assert.match(first.stdout, /created .*magic-docs\.css/);
-      assert.match(first.stdout, /created .*\.nojekyll/);
-      assert.deepEqual(
+      expect(first.status, first.stderr).toBe(0);
+      expect(first.stdout).toMatch(/created .*magic-docs\.css/);
+      expect(first.stdout).toMatch(/created .*\.nojekyll/);
+      expect(
         readFileSync(join(directory, "src/app/magic-docs.css")),
-        sourceTheme,
-      );
-      assert.equal(
-        readFileSync(join(directory, "static/.nojekyll"), "utf8"),
+      ).toStrictEqual(sourceTheme);
+      expect(readFileSync(join(directory, "static/.nojekyll"), "utf8")).toBe(
         "",
       );
 
@@ -50,9 +47,9 @@ describe("magic-docs-init", () => {
         "--public-dir",
         "static",
       ]);
-      assert.equal(second.status, 0, second.stderr);
-      assert.match(second.stdout, /unchanged .*magic-docs\.css/);
-      assert.match(second.stdout, /unchanged .*\.nojekyll/);
+      expect(second.status, second.stderr).toBe(0);
+      expect(second.stdout).toMatch(/unchanged .*magic-docs\.css/);
+      expect(second.stdout).toMatch(/unchanged .*\.nojekyll/);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
@@ -65,14 +62,14 @@ describe("magic-docs-init", () => {
       writeFileSync(path, "/* local */\n");
 
       const refused = run(directory);
-      assert.equal(refused.status, 1);
-      assert.match(refused.stderr, /already exists and differs/);
-      assert.equal(readFileSync(path, "utf8"), "/* local */\n");
+      expect(refused.status).toBe(1);
+      expect(refused.stderr).toMatch(/already exists and differs/);
+      expect(readFileSync(path, "utf8")).toBe("/* local */\n");
 
       const replaced = run(directory, ["--force", "--no-pages-marker"]);
-      assert.equal(replaced.status, 0, replaced.stderr);
-      assert.match(replaced.stdout, /replaced/);
-      assert.deepEqual(readFileSync(path), sourceTheme);
+      expect(replaced.status, replaced.stderr).toBe(0);
+      expect(replaced.stdout).toMatch(/replaced/);
+      expect(readFileSync(path)).toStrictEqual(sourceTheme);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
@@ -87,10 +84,10 @@ describe("magic-docs-init", () => {
       symlinkSync(sentinel, path);
 
       const replaced = run(directory, ["--force", "--no-pages-marker"]);
-      assert.equal(replaced.status, 0, replaced.stderr);
-      assert.equal(readFileSync(sentinel, "utf8"), "/* keep */\n");
-      assert.deepEqual(readFileSync(path), sourceTheme);
-      assert.equal(lstatSync(path).isSymbolicLink(), false);
+      expect(replaced.status, replaced.stderr).toBe(0);
+      expect(readFileSync(sentinel, "utf8")).toBe("/* keep */\n");
+      expect(readFileSync(path)).toStrictEqual(sourceTheme);
+      expect(lstatSync(path).isSymbolicLink()).toBe(false);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
@@ -100,8 +97,8 @@ describe("magic-docs-init", () => {
     const directory = mkdtempSync(join(tmpdir(), "magic-docs-init-"));
     try {
       const result = run(directory, ["--wat"]);
-      assert.equal(result.status, 2);
-      assert.match(result.stderr, /unknown argument --wat/);
+      expect(result.status).toBe(2);
+      expect(result.stderr).toMatch(/unknown argument --wat/);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

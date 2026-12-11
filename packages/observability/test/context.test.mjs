@@ -1,5 +1,4 @@
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, expect, it } from "bun:test";
 
 import {
   buildErrorProperties,
@@ -12,13 +11,13 @@ import {
 describe("normalizeError", () => {
   it("passes an Error through untouched", () => {
     const error = new TypeError("boom");
-    assert.equal(normalizeError(error), error);
+    expect(normalizeError(error)).toBe(error);
   });
 
   it("wraps a thrown string as a NonError so the throw site is findable", () => {
     const error = normalizeError("nope");
-    assert.equal(error.name, "NonError");
-    assert.equal(error.message, "Non-error thrown: nope");
+    expect(error.name).toBe("NonError");
+    expect(error.message).toBe("Non-error thrown: nope");
   });
 
   it("rebuilds an error-shaped object, keeping its name and stack", () => {
@@ -27,44 +26,46 @@ describe("normalizeError", () => {
       name: "RpcError",
       stack: "RpcError: serialised across a worker\n    at worker.js:1:1",
     });
-    assert.equal(error.name, "RpcError");
-    assert.equal(error.message, "serialised across a worker");
-    assert.match(error.stack, /worker\.js/u);
+    expect(error.name).toBe("RpcError");
+    expect(error.message).toBe("serialised across a worker");
+    expect(error.stack).toMatch(/worker\.js/u);
   });
 
   it("does not mistake a non-string message for an error shape", () => {
     const error = normalizeError({ message: 42 });
-    assert.equal(error.name, "NonError");
-    assert.match(error.message, /"message":42/u);
+    expect(error.name).toBe("NonError");
+    expect(error.message).toMatch(/"message":42/u);
   });
 
   it("handles null, undefined and cycles without throwing", () => {
-    assert.equal(normalizeError(null).message, "Non-error thrown: null");
-    assert.equal(
-      normalizeError(undefined).message,
+    expect(normalizeError(null).message).toBe("Non-error thrown: null");
+    expect(normalizeError(undefined).message).toBe(
       "Non-error thrown: undefined",
     );
 
     const cyclic = { a: 1 };
     cyclic.self = cyclic;
-    assert.match(normalizeError(cyclic).message, /Circular/u);
+    expect(normalizeError(cyclic).message).toMatch(/Circular/u);
   });
 });
 
 describe("flattenContext", () => {
   it("joins nested keys with a dot so PostHog can filter on them", () => {
-    assert.deepEqual(
+    expect(
       flattenContext({ request: { id: "r1", user: { plan: "pro" } } }),
-      { "request.id": "r1", "request.user.plan": "pro" },
-    );
+    ).toStrictEqual({ "request.id": "r1", "request.user.plan": "pro" });
   });
 
   it("drops undefined rather than sending null", () => {
-    assert.deepEqual(flattenContext({ a: undefined, b: null }), { b: null });
+    expect(flattenContext({ a: undefined, b: null })).toStrictEqual({
+      b: null,
+    });
   });
 
   it("keeps booleans and finite numbers as-is, stringifies the rest", () => {
-    assert.deepEqual(flattenContext({ ok: true, count: 3, nope: Number.NaN }), {
+    expect(
+      flattenContext({ ok: true, count: 3, nope: Number.NaN }),
+    ).toStrictEqual({
       ok: true,
       count: 3,
       nope: "NaN",
@@ -73,9 +74,9 @@ describe("flattenContext", () => {
 
   it("expands an Error value into name/message/stack", () => {
     const flat = flattenContext({ cause: new RangeError("out of range") });
-    assert.equal(flat["cause.name"], "RangeError");
-    assert.equal(flat["cause.message"], "out of range");
-    assert.match(flat["cause.stack"], /RangeError/u);
+    expect(flat["cause.name"]).toBe("RangeError");
+    expect(flat["cause.message"]).toBe("out of range");
+    expect(flat["cause.stack"]).toMatch(/RangeError/u);
   });
 
   it("serialises a Date to ISO and an array to JSON", () => {
@@ -83,53 +84,55 @@ describe("flattenContext", () => {
       at: new Date("2026-07-27T00:00:00.000Z"),
       ids: [1, 2],
     });
-    assert.equal(flat["at"], "2026-07-27T00:00:00.000Z");
-    assert.equal(flat["ids"], "[1,2]");
+    expect(flat["at"]).toBe("2026-07-27T00:00:00.000Z");
+    expect(flat["ids"]).toBe("[1,2]");
   });
 
   it("stops recursing at depth 3 and stringifies what is left", () => {
     const flat = flattenContext({ a: { b: { c: { d: { e: 1 } } } } });
-    assert.equal(flat["a.b.c.d"], '{"e":1}');
+    expect(flat["a.b.c.d"]).toBe('{"e":1}');
   });
 
   it("truncates a string that would blow up the property", () => {
     const flat = flattenContext({ blob: "x".repeat(9000) });
-    assert.ok(flat["blob"].endsWith("… [truncated]"));
-    assert.ok(flat["blob"].length < 9000);
+    expect(flat["blob"].endsWith("… [truncated]")).toBeTruthy();
+    expect(flat["blob"].length < 9000).toBeTruthy();
   });
 
   it("survives a cyclic object", () => {
     const cyclic = { name: "root" };
     cyclic.self = cyclic;
-    assert.doesNotThrow(() => flattenContext({ cyclic }));
+    expect(() => flattenContext({ cyclic })).not.toThrow();
   });
 });
 
 describe("mergeContext", () => {
   it("lets later objects win and ignores explicit undefined", () => {
-    assert.deepEqual(
+    expect(
       mergeContext({ a: 1, b: 2 }, undefined, { b: 3, c: undefined }),
-      { a: 1, b: 3 },
-    );
+    ).toStrictEqual({ a: 1, b: 3 });
   });
 });
 
 describe("buildErrorProperties", () => {
   it("merges defaults under call-site context and strips distinctId", () => {
-    assert.deepEqual(
+    expect(
       buildErrorProperties(
         { environment: "production", release: "abc123" },
         { distinctId: "user-1", screen: "checkout", release: "override" },
       ),
-      { environment: "production", release: "override", screen: "checkout" },
-    );
+    ).toStrictEqual({
+      environment: "production",
+      release: "override",
+      screen: "checkout",
+    });
   });
 });
 
 describe("describeValue", () => {
   it("renders primitives and objects readably", () => {
-    assert.equal(describeValue(null), "null");
-    assert.equal(describeValue(7), "7");
-    assert.equal(describeValue({ a: 1 }), '{"a":1}');
+    expect(describeValue(null)).toBe("null");
+    expect(describeValue(7)).toBe("7");
+    expect(describeValue({ a: 1 })).toBe('{"a":1}');
   });
 });

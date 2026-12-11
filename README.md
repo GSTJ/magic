@@ -64,26 +64,43 @@ gotcha lives in the [adoption guide](.github/workflows/README.md).
 
 ## Development
 
+This repo's own toolchain is [Bun](https://bun.sh): install, task running, lint, format,
+typecheck and tests. The lint, format and typecheck commands are built into Bun and only exist
+in canary builds today (developed against `1.5.0-canary.1`; `bun upgrade --canary` gets one).
+
 ```sh
-pnpm install
-pnpm run check   # build, validate rules, lint, format, typecheck, test, smoke
+bun install
+bun run check   # build, validate rules, lint, format, typecheck, test, smoke
 ```
 
-`pnpm run smoke` lints `fixtures/smoke` (a deliberately broken file) and asserts on exactly which
+Each step also runs on its own. When `package.json` has a script with the same name, `bun lint`
+runs the script; `--no-script` forces the built-in.
+
+```sh
+bun lint          # reads oxlint.config.mts, the same file oxlint reads
+bun fmt --check   # reads oxfmt.config.mts; drop --check to write
+bun check         # typecheck, same errors as tsc, no emit
+bun test          # bun:test
+```
+
+`tsc -p tsconfig.build.json` still emits each package's `dist/` and `.d.ts`, because `bun check`
+does not emit. The published packages do not change: they remain oxlint and oxfmt configs.
+
+`bun run smoke` lints `fixtures/smoke` (a deliberately broken file) and asserts on exactly which
 rules fire. If a config change stops catching leaked `&&` JSX or `process.env` access, that's
 where it fails.
 
-`pnpm run validate-rules` checks every rule name in every preset against oxlint's own shipped
+`bun run validate-rules` checks every rule name in every preset against oxlint's own shipped
 JSON schema. Run it after any oxlint bump.
 
-`pnpm run validate-readmes` holds every README here, this one included, to the same
+`bun run validate-readmes` holds every README here, this one included, to the same
 `magic-readme check` the [readme package](packages/readme) publishes.
 
-`pnpm run validate-observability` walks `magic-observability`'s built module graph from each
+`bun run validate-observability` walks `magic-observability`'s built module graph from each
 entry point and fails if one of them can reach an SDK it has no business reaching (`posthog-js`
 from `/expo`, `posthog-node` from `/web`). That split is the package's whole reason for having
 five entry points, nothing in TypeScript enforces it, and it would otherwise break in a
 consumer's bundler weeks later.
 
-`pnpm run adversarial` runs `fixtures/adversarial`, end-to-end expected-outcome checks against the
+`bun run adversarial` runs `fixtures/adversarial`, end-to-end expected-outcome checks against the
 real binaries. See the fixture files for exactly what's covered.

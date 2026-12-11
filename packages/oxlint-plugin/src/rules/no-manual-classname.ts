@@ -1,6 +1,8 @@
 import {
   defineOxlintRule,
   type EslintRuleModule,
+  fileText,
+  mayMention,
   type RuleContext,
 } from "../rule-api.ts";
 
@@ -377,6 +379,11 @@ export const noManualClassname: EslintRuleModule = defineOxlintRule({
         declarations = new Map();
         tainted = new Map();
         classMaps = new Set();
+        // Every report hangs off a JSX attribute with one of these names, and
+        // the bookkeeping below (each function, import and declarator in the
+        // file) exists only to explain those attributes. A file that spells
+        // none of the names — every non-JSX module — has nothing to track.
+        return mayMention(fileText(context), attributes);
       },
 
       // Every binding form that can put a name in scope. Name matching is all

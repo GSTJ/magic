@@ -1,6 +1,8 @@
 import {
   defineOxlintRule,
   type EslintRuleModule,
+  fileText,
+  mayMention,
   type RuleContext,
   unwrapCallee,
 } from "../rule-api.ts";
@@ -85,6 +87,11 @@ export const preferSuspenseQuery: EslintRuleModule = defineOxlintRule({
         const options = (context.options?.[0] ?? {}) as Options;
         roots = new Set(options.roots ?? DEFAULT_ROOTS);
         hooks = new Set(options.hooks ?? DEFAULT_HOOKS);
+        // A report needs a hook name and a root name spelled in the file. Most
+        // files have neither, and this rule would otherwise be called for
+        // every call expression in them.
+        const text = fileText(context);
+        return mayMention(text, hooks) && mayMention(text, roots);
       },
 
       CallExpression(node: unknown) {

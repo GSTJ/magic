@@ -6,8 +6,7 @@
  * of them ever throws, or writes to the console, a wave of repos will start
  * failing in dev at once.
  */
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, expect, it } from "bun:test";
 
 import {
   createNoopClient,
@@ -58,8 +57,8 @@ describe("no key present", () => {
     ];
 
     for (const [name, client] of clients) {
-      assert.equal(client.enabled, false, `${name} should be disabled`);
-      assert.equal(client.disabledReason, "missing-key", name);
+      expect(client.enabled, `${name} should be disabled`).toBe(false);
+      expect(client.disabledReason, name).toBe("missing-key");
     }
 
     await Promise.all(clients.map(([, client]) => exerciseEverything(client)));
@@ -72,11 +71,10 @@ describe("no key present", () => {
       await exerciseEverything(getServerClient());
     });
 
-    assert.deepEqual(
+    expect(
       written,
-      [],
       `expected silence, got:\n${written.map((entry) => entry.join(" ")).join("\n")}`,
-    );
+    ).toStrictEqual([]);
   });
 
   it("tells you why, but only if you asked, via onDisabled", () => {
@@ -85,49 +83,50 @@ describe("no key present", () => {
       onDisabled: (reason) => reasons.push(reason),
     });
 
-    assert.deepEqual(reasons, ["explicitly-disabled"]);
-    assert.equal(client.enabled, false);
-    assert.equal(client.disabledReason, "explicitly-disabled");
+    expect(reasons).toStrictEqual(["explicitly-disabled"]);
+    expect(client.enabled).toBe(false);
+    expect(client.disabledReason).toBe("explicitly-disabled");
 
     // And with no callback, nothing happens at all.
-    assert.doesNotThrow(() => disabledClient("missing-key", {}));
+    expect(() => disabledClient("missing-key", {})).not.toThrow();
   });
 
   it("createNoopClient reports the reason it was given", () => {
-    assert.equal(createNoopClient("missing-key").disabledReason, "missing-key");
+    expect(createNoopClient("missing-key").disabledReason).toBe("missing-key");
   });
 });
 
 describe("resolveConfig", () => {
   it("prefers an explicit key over the environment", () => {
-    assert.deepEqual(
+    expect(
       resolveConfig({ key: "phc_explicit" }, "phc_env", undefined),
-      {
-        ok: true,
-        key: "phc_explicit",
-        host: "https://us.i.posthog.com",
-      },
-    );
+    ).toStrictEqual({
+      ok: true,
+      key: "phc_explicit",
+      host: "https://us.i.posthog.com",
+    });
   });
 
   it("falls back to the environment, and trims it", () => {
-    assert.deepEqual(
+    expect(
       resolveConfig({}, "  phc_env  ", "https://eu.i.posthog.com"),
-      { ok: true, key: "phc_env", host: "https://eu.i.posthog.com" },
-    );
+    ).toStrictEqual({
+      ok: true,
+      key: "phc_env",
+      host: "https://eu.i.posthog.com",
+    });
   });
 
   it("treats a blank string as no key at all", () => {
-    assert.deepEqual(resolveConfig({ key: "   " }, "", undefined), {
+    expect(resolveConfig({ key: "   " }, "", undefined)).toStrictEqual({
       ok: false,
       reason: "missing-key",
     });
   });
 
   it("honours enabled: false even with a key", () => {
-    assert.deepEqual(
+    expect(
       resolveConfig({ key: "phc_x", enabled: false }, undefined, undefined),
-      { ok: false, reason: "explicitly-disabled" },
-    );
+    ).toStrictEqual({ ok: false, reason: "explicitly-disabled" });
   });
 });

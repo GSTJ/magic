@@ -34,11 +34,11 @@
     "access": "public"
   },
   "scripts": {
-    "lint": "oxlint",
-    "format": "oxfmt --check .",
-    "format:fix": "oxfmt .",
+    "lint": "bun lint --no-script",
+    "format": "bun fmt --no-script --check .",
+    "format:fix": "bun fmt --no-script .",
     "typecheck": "echo \"magic-theme ships JS + JSON\"",
-    "test": "node --test test/*.test.mjs"
+    "test": "bun test ./test"
   },
   "engines": {
     "node": ">=22"

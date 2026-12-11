@@ -1,7 +1,8 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { test } from "node:test";
+import { dirname, join } from "node:path";
 
 const require = createRequire(import.meta.url);
 const codemods = createRequire(
@@ -45,7 +46,14 @@ test("ts-morph preserves glob selection and bounds long wildcard compilation", (
 });
 
 test("Remotion sockets exchange data and bound automatic pong writes", async () => {
-  const WebSocket = renderer("ws");
+  // Bun answers a bare `ws` specifier with its built-in implementation, which
+  // is not the package the override pins. Remotion's renderer runs the copy on
+  // disk, so that is the file under test: resolve its manifest and load its
+  // entry by path.
+  const manifestPath = renderer.resolve("ws/package.json");
+  const WebSocket = require(
+    join(dirname(manifestPath), require(manifestPath).main),
+  );
   const wss = new WebSocket.Server({ host: "127.0.0.1", port: 0 });
   await new Promise((resolve) => {
     wss.once("listening", resolve);

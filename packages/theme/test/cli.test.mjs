@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   closeSync,
@@ -14,7 +14,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
 
 const cli = join(import.meta.dirname, "..", "bin", "magic-theme.mjs");
 
@@ -33,12 +32,12 @@ test("install replaces a theme symlink without overwriting its target", () => {
       env: { HOME: home },
     });
 
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(readFileSync(sentinel, "utf8"), "keep me\n");
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(sentinel, "utf8")).toBe("keep me\n");
     const descriptor = openSync(destination, constants.O_NOFOLLOW);
     try {
-      assert.equal(fstatSync(descriptor).isFile(), true);
-      assert.match(readFileSync(descriptor, "utf8"), /accent:/u);
+      expect(fstatSync(descriptor).isFile()).toBe(true);
+      expect(readFileSync(descriptor, "utf8")).toMatch(/accent:/u);
     } finally {
       closeSync(descriptor);
     }

@@ -2,8 +2,7 @@
  * Driven against a fake `process`, because the real one cannot be asked to
  * pretend to crash.
  */
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, expect, it } from "bun:test";
 
 import { installGlobalHandlers } from "../dist/node/global-handlers.js";
 
@@ -77,11 +76,11 @@ describe("installGlobalHandlers", () => {
     proc.emit("uncaughtException", new Error("boom"));
     await tick();
 
-    assert.equal(captured[0][0].message, "boom");
-    assert.equal(captured[0][1].source, "uncaughtException");
-    assert.equal(captured[0][1].fatal, true);
-    assert.equal(shutdownCount(), 1);
-    assert.deepEqual(proc.exits, [1]);
+    expect(captured[0][0].message).toBe("boom");
+    expect(captured[0][1].source).toBe("uncaughtException");
+    expect(captured[0][1].fatal).toBe(true);
+    expect(shutdownCount()).toBe(1);
+    expect(proc.exits).toStrictEqual([1]);
   });
 
   it("can be told not to exit, for a supervisor that handles it", async () => {
@@ -94,7 +93,7 @@ describe("installGlobalHandlers", () => {
 
     proc.emit("uncaughtException", new Error("boom"));
     await tick();
-    assert.deepEqual(proc.exits, []);
+    expect(proc.exits).toStrictEqual([]);
   });
 
   it("captures an unhandled rejection without killing the process", async () => {
@@ -105,9 +104,9 @@ describe("installGlobalHandlers", () => {
     proc.emit("unhandledRejection", "a string rejection");
     await tick();
 
-    assert.equal(captured[0][1].source, "unhandledRejection");
-    assert.equal(captured[0][1].fatal, false);
-    assert.deepEqual(proc.exits, []);
+    expect(captured[0][1].source).toBe("unhandledRejection");
+    expect(captured[0][1].fatal).toBe(false);
+    expect(proc.exits).toStrictEqual([]);
   });
 
   it("flushes on SIGTERM and re-raises so the exit code is honest", async () => {
@@ -118,8 +117,8 @@ describe("installGlobalHandlers", () => {
     proc.emit("SIGTERM");
     await tick();
 
-    assert.equal(shutdownCount(), 1);
-    assert.deepEqual(proc.kills, [[4242, "SIGTERM"]]);
+    expect(shutdownCount()).toBe(1);
+    expect(proc.kills).toStrictEqual([[4242, "SIGTERM"]]);
   });
 
   it("removes every listener it added", () => {
@@ -133,9 +132,9 @@ describe("installGlobalHandlers", () => {
         0,
       );
 
-    assert.equal(total(), 4);
+    expect(total()).toBe(4);
     uninstall();
-    assert.equal(total(), 0);
+    expect(total()).toBe(0);
   });
 
   it("installs only what it was asked for", () => {
@@ -148,6 +147,6 @@ describe("installGlobalHandlers", () => {
       handleSignals: false,
     });
 
-    assert.equal(proc.listeners.size, 0);
+    expect(proc.listeners.size).toBe(0);
   });
 });

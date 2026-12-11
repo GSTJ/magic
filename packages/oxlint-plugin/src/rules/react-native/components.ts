@@ -41,6 +41,30 @@ const ES5_COMPONENT = /^(?:React\.)?createClass$/;
 const isFunctionish = (node: Node | undefined): boolean =>
   typeof node?.type === "string" && node.type.includes("Function");
 
+const returnsJSX = (node: Node): boolean => {
+  let value: Node | undefined;
+  if (node.type === "ReturnStatement") value = asNode(node.argument);
+  else if (node.type === "ArrowFunctionExpression") value = asNode(node.body);
+  else return false;
+
+  if (value?.type === "JSXElement" || value?.type === "JSXFragment") {
+    return true;
+  }
+  return asNode(asNode(value?.callee)?.property)?.name === "createElement";
+};
+
+/**
+ * Can this callee's source text possibly match `ES5_COMPONENT`? Only a bare
+ * `createClass` identifier or an `x.createClass` member can, so everything
+ * else is answered from the node without asking the host for source text.
+ * This guards a check made for every object literal that is a call argument.
+ */
+const mayBeCreateClass = (callee: Node): boolean => {
+  if (callee.type === "Identifier") return callee.name === "createClass";
+  if (callee.type !== "MemberExpression") return false;
+  return asNode(callee.property)?.name === "createClass";
+};
+
 /** The node's own id: upstream keys the candidate list by source range. */
 const idOf = (node: Node): string => {
   const range = node.range as [number, number] | undefined;
@@ -83,21 +107,13 @@ export const createComponentDetector = (
     );
   };
 
-  const ancestors = function* (node: Node): Generator<Node> {
-    let current: Node | undefined = node;
-    while (current) {
-      yield current;
-      current = asNode(current.parent);
-    }
-  };
-
   const isES6Component = (node: Node): boolean =>
     Boolean(node.superClass) && ES6_COMPONENT.test(text(node.superClass));
 
   const isES5Component = (node: Node): boolean => {
-    const parent = asNode(node.parent);
-    if (!parent?.callee) return false;
-    return ES5_COMPONENT.test(text(parent.callee));
+    const callee = asNode(asNode(node.parent)?.callee);
+    if (!callee || !mayBeCreateClass(callee)) return false;
+    return ES5_COMPONENT.test(text(callee));
   };
 
   /**
@@ -106,7 +122,11 @@ export const createComponentDetector = (
    * `items.map(() => <Row/>)`, a callback, not a component.
    */
   const parentComponent = (node: Node): Node | undefined => {
-    for (const candidate of ancestors(node)) {
+    for (
+      let candidate: Node | undefined = node;
+      candidate;
+      candidate = asNode(candidate.parent)
+    ) {
       if (
         (candidate.type === "ClassDeclaration" ||
           candidate.type === "ClassExpression") &&
@@ -131,18 +151,6 @@ export const createComponentDetector = (
     }
 
     return undefined;
-  };
-
-  const returnsJSX = (node: Node): boolean => {
-    let value: Node | undefined;
-    if (node.type === "ReturnStatement") value = asNode(node.argument);
-    else if (node.type === "ArrowFunctionExpression") value = asNode(node.body);
-    else return false;
-
-    if (value?.type === "JSXElement" || value?.type === "JSXFragment") {
-      return true;
-    }
-    return asNode(asNode(value?.callee)?.property)?.name === "createElement";
   };
 
   const visit = (node: Node): void => {

@@ -289,7 +289,7 @@ const releaseAgeProblems = (preset) => {
 
   if (preset?.minimumReleaseAge !== RELEASE_AGE) {
     problems.push(
-      `default.json must keep minimumReleaseAge at "${RELEASE_AGE}"; pnpm 11 enforces its own release-age floor on --frozen-lockfile and the two numbers have to agree.`,
+      `default.json must keep minimumReleaseAge at "${RELEASE_AGE}"; a consumer's package manager enforces its own release-age floor on a frozen install (minimumReleaseAge in bun and in pnpm 11) and the two numbers have to agree.`,
     );
   }
 

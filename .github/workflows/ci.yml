@@ -50,6 +50,23 @@ on:
         type: string
         required: false
         default: ""
+      package-manager:
+        description: >
+          pnpm | bun. pnpm is the default and changes nothing. bun installs Bun
+          instead of pnpm, caches Bun's install cache keyed on bun.lock, and
+          turns each command input still on its pnpm default into the bun one
+          (`bun install --frozen-lockfile`, `bun run lint`, `bun run format`,
+          `bun run typecheck`). A command you set yourself runs as written.
+        type: string
+        required: false
+        default: "pnpm"
+      bun-version:
+        description: >
+          Bun version for package-manager: bun. Empty lets setup-bun read the
+          caller's package.json (packageManager, then engines.bun).
+        type: string
+        required: false
+        default: ""
       checkout-clean:
         description: >
           auto | true | false, passed to actions/checkout's `clean`. auto is
@@ -269,6 +286,8 @@ jobs:
           node-version: ${{ inputs.node-version }}
           node-version-file: ${{ inputs.node-version-file }}
           pnpm-version: ${{ inputs.pnpm-version }}
+          package-manager: ${{ inputs.package-manager }}
+          bun-version: ${{ inputs.bun-version }}
           working-directory: ${{ inputs.working-directory }}
           install-command: ${{ inputs.install-command }}
           turbo-cache: ${{ inputs.turbo-cache }}
@@ -292,15 +311,15 @@ jobs:
 
       - name: 🧹 Lint
         if: inputs.lint-command != ''
-        run: ${{ inputs.lint-command }}
+        run: ${{ inputs.package-manager == 'bun' && inputs.lint-command == 'pnpm run lint' && 'bun run lint' || inputs.lint-command }}
 
       - name: 💅 Format
         if: inputs.format-command != ''
-        run: ${{ inputs.format-command }}
+        run: ${{ inputs.package-manager == 'bun' && inputs.format-command == 'pnpm run format' && 'bun run format' || inputs.format-command }}
 
       - name: 🧪 Typecheck
         if: inputs.typecheck-command != ''
-        run: ${{ inputs.typecheck-command }}
+        run: ${{ inputs.package-manager == 'bun' && inputs.typecheck-command == 'pnpm run typecheck' && 'bun run typecheck' || inputs.typecheck-command }}
 
       - name: 🧪 Test
         if: inputs.test-command != ''

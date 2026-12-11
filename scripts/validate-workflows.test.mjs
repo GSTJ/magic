@@ -1,7 +1,8 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
+  problemsWithInstall,
   problemsWithMaestroWorkspace,
   problemsWithTurboCache,
   problemsWithUses,
@@ -108,6 +109,55 @@ test("workspace actions stay local to repository-owned workflows", () => {
       raw: "uses: ./.github/actions/setup",
     })[0],
     /Use \$\/\.\.\. instead/,
+  );
+});
+
+test("installs keep the lockfile frozen, for pnpm and for bun", () => {
+  for (const manager of ["pnpm", "bun"]) {
+    assert.deepEqual(problemsWithInstall(`        run: ${manager} install`), [
+      `\`${manager} install\` without --frozen-lockfile.`,
+    ]);
+    assert.deepEqual(
+      problemsWithInstall(`        run: ${manager} install --frozen-lockfile`),
+      [],
+    );
+    assert.deepEqual(
+      problemsWithInstall(`        # ${manager} install rewrites the lockfile`),
+      [],
+    );
+    assert.deepEqual(
+      problemsWithInstall(`    default: ${manager} install --frozen-lockfile`),
+      [],
+    );
+  }
+
+  assert.deepEqual(
+    problemsWithInstall("        run: pnpm install && bun install"),
+    [
+      "`pnpm install` without --frozen-lockfile.",
+      "`bun install` without --frozen-lockfile.",
+    ],
+  );
+  assert.deepEqual(problemsWithInstall("        run: bun run build"), []);
+});
+
+test("the pinned setup-bun ref passes and a moving one does not", () => {
+  const pinned = "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6";
+  assert.deepEqual(
+    problemsWithUses(pinned, {
+      isReusable: false,
+      raw: `uses: ${pinned} # v2.2.0`,
+    }),
+    [],
+  );
+  assert.deepEqual(
+    problemsWithUses("oven-sh/setup-bun@v2", {
+      isReusable: false,
+      raw: "uses: oven-sh/setup-bun@v2",
+    }),
+    [
+      'third-party action "oven-sh/setup-bun@v2" uses a mutable tag; pin its full commit SHA.',
+    ],
   );
 });
 

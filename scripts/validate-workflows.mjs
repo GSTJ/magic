@@ -12,8 +12,9 @@
  *    use `uses: $/.github/actions/x`, which stays with this repository even
  *    when the workflow is called from somewhere else.
  *
- * Plus the install flag, because `pnpm install` without `--frozen-lockfile` in a
- * publishing path is how a lockfile drifts in CI and nowhere else.
+ * Plus the install flag, because `pnpm install` or `bun install` without
+ * `--frozen-lockfile` in a publishing path is how a lockfile drifts in CI and
+ * nowhere else.
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -172,6 +173,26 @@ export const problemsWithUses = (value, { isReusable, raw = "" }) => {
   return problems;
 };
 
+/**
+ * An install that can rewrite the lockfile, for either package manager.
+ *
+ * The action's default input is the one place the command is a value rather
+ * than a command line, and it carries the flag already. A comment (YAML's or
+ * the shell's, they look the same here) is prose, not an install.
+ */
+export const problemsWithInstall = (raw) => {
+  if (raw.trimStart().startsWith("#")) return [];
+  if (raw.includes("--frozen-lockfile")) return [];
+
+  return ["pnpm", "bun"]
+    .filter(
+      (manager) =>
+        new RegExp(`\\b${manager} install\\b`).test(raw) &&
+        !new RegExp(`default:\\s*${manager} install`).test(raw),
+    )
+    .map((manager) => `\`${manager} install\` without --frozen-lockfile.`);
+};
+
 /** Keep the Maestro report workspace independent of caller-controlled labels. */
 export const problemsWithMaestroWorkspace = (text) => {
   const marker = "    - name: 🗂 Resolve the flow list";
@@ -304,19 +325,11 @@ for (const file of yamlFiles) {
       );
     }
 
-    // The action's default input is the one place the command is a value rather
-    // than a command line, and it carries the flag already. A comment — YAML's
-    // or the shell's, they look the same here — is prose, not an install.
-    const looseInstall =
-      /\bpnpm install\b/.test(raw) &&
-      !raw.trimStart().startsWith("#") &&
-      !raw.includes("--frozen-lockfile") &&
-      !/default:\s*pnpm install/.test(raw);
-    if (looseInstall) {
-      failures.push(
-        `${show(file)}:${line}: \`pnpm install\` without --frozen-lockfile.`,
-      );
-    }
+    failures.push(
+      ...problemsWithInstall(raw).map(
+        (problem) => `${show(file)}:${line}: ${problem}`,
+      ),
+    );
   }
 }
 

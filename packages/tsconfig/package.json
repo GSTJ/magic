@@ -26,11 +26,11 @@
     "access": "public"
   },
   "scripts": {
-    "lint": "oxlint",
-    "format": "oxfmt --check .",
-    "format:fix": "oxfmt .",
+    "lint": "bun lint --no-script",
+    "format": "bun fmt --no-script --check .",
+    "format:fix": "bun fmt --no-script .",
     "typecheck": "echo \"magic-tsconfig ships JSON only\"",
-    "test": "node --test test/*.test.mjs"
+    "test": "bun test ./test"
   },
   "devDependencies": {
     "typescript": "^7.0.2"

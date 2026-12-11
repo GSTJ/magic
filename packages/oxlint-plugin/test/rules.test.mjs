@@ -1,15 +1,14 @@
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, expect, it } from "bun:test";
 
 import { countFor, lint } from "./helpers.mjs";
 
-describe("magic/prefer-early-return", () => {
+describe.concurrent("magic/prefer-early-return", () => {
   const rules = {
     "magic/prefer-early-return": ["error", { maximumStatements: 0 }],
   };
 
-  it("reports a function whose whole body is a lone if", () => {
-    const diagnostics = lint({
+  it("reports a function whose whole body is a lone if", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.ts": `export const handle = (ok: boolean) => {
@@ -22,11 +21,11 @@ describe("magic/prefer-early-return", () => {
       },
     });
 
-    assert.equal(countFor(diagnostics, "prefer-early-return"), 1);
+    expect(countFor(diagnostics, "prefer-early-return")).toBe(1);
   });
 
-  it("leaves a guard-clause function alone", () => {
-    const diagnostics = lint({
+  it("leaves a guard-clause function alone", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.ts": `export const handle = (ok: boolean) => {
@@ -37,11 +36,11 @@ describe("magic/prefer-early-return", () => {
       },
     });
 
-    assert.equal(countFor(diagnostics, "prefer-early-return"), 0);
+    expect(countFor(diagnostics, "prefer-early-return")).toBe(0);
   });
 
-  it("leaves an if/else alone — there is nothing to invert into", () => {
-    const diagnostics = lint({
+  it("leaves an if/else alone — there is nothing to invert into", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.ts": `export const handle = (ok: boolean) => {
@@ -55,10 +54,10 @@ describe("magic/prefer-early-return", () => {
       },
     });
 
-    assert.equal(countFor(diagnostics, "prefer-early-return"), 0);
+    expect(countFor(diagnostics, "prefer-early-return")).toBe(0);
   });
 
-  it("honours maximumStatements", () => {
+  it("honours maximumStatements", async () => {
     const files = {
       "a.ts": `export const handle = (ok: boolean) => {
   if (ok) {
@@ -68,27 +67,27 @@ describe("magic/prefer-early-return", () => {
 `,
     };
 
-    const strict = lint({
+    const strict = await lint({
       files,
       rules: {
         "magic/prefer-early-return": ["error", { maximumStatements: 0 }],
       },
     });
-    const lenient = lint({
+    const lenient = await lint({
       files,
       rules: {
         "magic/prefer-early-return": ["error", { maximumStatements: 1 }],
       },
     });
 
-    assert.equal(countFor(strict, "prefer-early-return"), 1);
-    assert.equal(countFor(lenient, "prefer-early-return"), 0);
+    expect(countFor(strict, "prefer-early-return")).toBe(1);
+    expect(countFor(lenient, "prefer-early-return")).toBe(0);
   });
 
   // Under `createOnce` the closure runs once for the whole run, so options read
   // outside `before()` get frozen at whatever the first file saw. Two files in
   // one run with different options is the only shape that catches that.
-  it("re-reads options per file when an override changes them", () => {
+  it("re-reads options per file when an override changes them", async () => {
     const body = `export const handle = (ok: boolean) => {
   if (ok) {
     doA();
@@ -96,7 +95,7 @@ describe("magic/prefer-early-return", () => {
 };
 `;
 
-    const diagnostics = lint({
+    const diagnostics = await lint({
       rules: {
         "magic/prefer-early-return": ["error", { maximumStatements: 0 }],
       },
@@ -111,16 +110,16 @@ describe("magic/prefer-early-return", () => {
       files: { "strict/a.ts": body, "lenient/b.ts": body },
     });
 
-    assert.equal(countFor(diagnostics, "prefer-early-return"), 1);
-    assert.match(diagnostics[0].file, /strict/);
+    expect(countFor(diagnostics, "prefer-early-return")).toBe(1);
+    expect(diagnostics[0].file).toMatch(/strict/);
   });
 
   // The upstream rule counts a braceless consequent only when it is an
   // `ExpressionStatement`. That carve-out matters: `if (done) return;` as a
   // whole function body already *is* the early return the rule asks for, and
   // reporting it would be advice to invert a guard clause into itself.
-  it("reports a braceless expression consequent at maximumStatements 0", () => {
-    const diagnostics = lint({
+  it("reports a braceless expression consequent at maximumStatements 0", async () => {
+    const diagnostics = await lint({
       rules: {
         "magic/prefer-early-return": ["error", { maximumStatements: 0 }],
       },
@@ -132,11 +131,11 @@ describe("magic/prefer-early-return", () => {
       },
     });
 
-    assert.equal(countFor(diagnostics, "prefer-early-return"), 1);
+    expect(countFor(diagnostics, "prefer-early-return")).toBe(1);
   });
 
-  it("leaves a braceless return/throw/continue body alone", () => {
-    const diagnostics = lint({
+  it("leaves a braceless return/throw/continue body alone", async () => {
+    const diagnostics = await lint({
       rules: {
         "magic/prefer-early-return": ["error", { maximumStatements: 0 }],
       },
@@ -151,11 +150,11 @@ export const guard = (bad: boolean) => {
       },
     });
 
-    assert.equal(countFor(diagnostics, "prefer-early-return"), 0);
+    expect(countFor(diagnostics, "prefer-early-return")).toBe(0);
   });
 
-  it("does not report a braceless consequent once the budget is non-zero", () => {
-    const diagnostics = lint({
+  it("does not report a braceless consequent once the budget is non-zero", async () => {
+    const diagnostics = await lint({
       rules: {
         "magic/prefer-early-return": ["error", { maximumStatements: 1 }],
       },
@@ -167,219 +166,219 @@ export const guard = (bad: boolean) => {
       },
     });
 
-    assert.equal(countFor(diagnostics, "prefer-early-return"), 0);
+    expect(countFor(diagnostics, "prefer-early-return")).toBe(0);
   });
 });
 
-describe("magic/no-barrel-file", () => {
+describe.concurrent("magic/no-barrel-file", () => {
   const rules = { "magic/no-barrel-file": "error" };
 
-  it("reports a wildcard re-export in src/index.ts", () => {
-    const diagnostics = lint({
+  it("reports a wildcard re-export in src/index.ts", async () => {
+    const diagnostics = await lint({
       rules,
       files: { "src/index.ts": `export * from "./thing";\n` },
     });
 
-    assert.equal(countFor(diagnostics, "no-barrel-file"), 1);
+    expect(countFor(diagnostics, "no-barrel-file")).toBe(1);
   });
 
-  it("allows named re-exports", () => {
-    const diagnostics = lint({
+  it("allows named re-exports", async () => {
+    const diagnostics = await lint({
       rules,
       files: { "src/index.ts": `export { named } from "./thing";\n` },
     });
 
-    assert.equal(countFor(diagnostics, "no-barrel-file"), 0);
+    expect(countFor(diagnostics, "no-barrel-file")).toBe(0);
   });
 
-  it("ignores non-entry-point files by default", () => {
-    const diagnostics = lint({
+  it("ignores non-entry-point files by default", async () => {
+    const diagnostics = await lint({
       rules,
       files: { "src/helpers.ts": `export * from "./thing";\n` },
     });
 
-    assert.equal(countFor(diagnostics, "no-barrel-file"), 0);
+    expect(countFor(diagnostics, "no-barrel-file")).toBe(0);
   });
 
-  it("honours the allow list", () => {
-    const diagnostics = lint({
+  it("honours the allow list", async () => {
+    const diagnostics = await lint({
       files: { "src/index.ts": `export * from "./thing";\n` },
       rules: {
         "magic/no-barrel-file": ["error", { allow: ["src/index.ts"] }],
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-barrel-file"), 0);
+    expect(countFor(diagnostics, "no-barrel-file")).toBe(0);
   });
 
-  it("ignores type-only wildcard re-exports — they are erased at runtime", () => {
-    const diagnostics = lint({
+  it("ignores type-only wildcard re-exports — they are erased at runtime", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "src/index.ts": `export type * from "./types";\nexport * from "./thing";\n`,
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-barrel-file"), 1);
+    expect(countFor(diagnostics, "no-barrel-file")).toBe(1);
   });
 });
 
-describe("magic/no-module-mocks", () => {
+describe.concurrent("magic/no-module-mocks", () => {
   const rules = { "magic/no-module-mocks": "error" };
 
-  it("reports vi.mock and jest.mock in test files", () => {
-    const diagnostics = lint({
+  it("reports vi.mock and jest.mock in test files", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.test.ts": `vi.mock("./thing");\njest.mock("./other");\n`,
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-module-mocks"), 2);
+    expect(countFor(diagnostics, "no-module-mocks")).toBe(2);
   });
 
-  it("ignores non-test files", () => {
-    const diagnostics = lint({
+  it("ignores non-test files", async () => {
+    const diagnostics = await lint({
       rules,
       files: { "a.ts": `vi.mock("./thing");\n` },
     });
 
-    assert.equal(countFor(diagnostics, "no-module-mocks"), 0);
+    expect(countFor(diagnostics, "no-module-mocks")).toBe(0);
   });
 
-  it("uses the conditional message when the mock is inside an if", () => {
-    const diagnostics = lint({
+  it("uses the conditional message when the mock is inside an if", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.test.ts": `if (flag) {\n  vi.mock("./thing");\n}\n`,
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-module-mocks"), 1);
-    assert.match(diagnostics[0].message, /hoisted/);
+    expect(countFor(diagnostics, "no-module-mocks")).toBe(1);
+    expect(diagnostics[0].message).toMatch(/hoisted/);
   });
 
-  it("honours a narrowed objects list", () => {
-    const diagnostics = lint({
+  it("honours a narrowed objects list", async () => {
+    const diagnostics = await lint({
       files: { "a.test.ts": `vi.mock("./a");\njest.mock("./b");\n` },
       rules: { "magic/no-module-mocks": ["error", { objects: ["vi"] }] },
     });
 
-    assert.equal(countFor(diagnostics, "no-module-mocks"), 1);
+    expect(countFor(diagnostics, "no-module-mocks")).toBe(1);
   });
 
-  it("reports the whole default method family, not just mock", () => {
-    const diagnostics = lint({
+  it("reports the whole default method family, not just mock", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.test.ts": `vi.doMock("./a");\nvi.mocked(thing);\nvi.hoisted(() => ({}));\njest.requireMock("./b");\n`,
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-module-mocks"), 4);
+    expect(countFor(diagnostics, "no-module-mocks")).toBe(4);
   });
 
-  it("reports optional-chained calls (vi?.mock)", () => {
-    const diagnostics = lint({
+  it("reports optional-chained calls (vi?.mock)", async () => {
+    const diagnostics = await lint({
       rules,
       files: { "a.test.ts": `vi?.mock("./thing");\n` },
     });
 
-    assert.equal(countFor(diagnostics, "no-module-mocks"), 1);
+    expect(countFor(diagnostics, "no-module-mocks")).toBe(1);
   });
 
-  it("applies to __tests__/ files with no .test infix (Jest's default layout)", () => {
-    const diagnostics = lint({
+  it("applies to __tests__/ files with no .test infix (Jest's default layout)", async () => {
+    const diagnostics = await lint({
       rules,
       files: { "__tests__/thing.ts": `vi.mock("./thing");\n` },
     });
 
-    assert.equal(countFor(diagnostics, "no-module-mocks"), 1);
+    expect(countFor(diagnostics, "no-module-mocks")).toBe(1);
   });
 
-  it("leaves vi.spyOn and vi.fn alone — instance mocking is the alternative", () => {
-    const diagnostics = lint({
+  it("leaves vi.spyOn and vi.fn alone — instance mocking is the alternative", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.test.ts": `vi.spyOn(api, "fetchUser");\nconst cb = vi.fn();\n`,
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-module-mocks"), 0);
+    expect(countFor(diagnostics, "no-module-mocks")).toBe(0);
   });
 });
 
-describe("magic/prefer-suspense-query", () => {
+describe.concurrent("magic/prefer-suspense-query", () => {
   const rules = { "magic/prefer-suspense-query": "error" };
 
-  it("reports useQuery on a configured root", () => {
-    const diagnostics = lint({
+  it("reports useQuery on a configured root", async () => {
+    const diagnostics = await lint({
       rules,
       files: { "a.ts": `export const x = () => api.things.list.useQuery();\n` },
     });
 
-    assert.equal(countFor(diagnostics, "prefer-suspense-query"), 1);
+    expect(countFor(diagnostics, "prefer-suspense-query")).toBe(1);
   });
 
-  it("ignores useQuery on an unrelated object", () => {
-    const diagnostics = lint({
+  it("ignores useQuery on an unrelated object", async () => {
+    const diagnostics = await lint({
       rules,
       files: { "a.ts": `export const x = () => somethingElse.useQuery();\n` },
     });
 
-    assert.equal(countFor(diagnostics, "prefer-suspense-query"), 0);
+    expect(countFor(diagnostics, "prefer-suspense-query")).toBe(0);
   });
 
-  it("ignores useSuspenseQuery", () => {
-    const diagnostics = lint({
+  it("ignores useSuspenseQuery", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.ts": `export const x = () => api.things.list.useSuspenseQuery();\n`,
       },
     });
 
-    assert.equal(countFor(diagnostics, "prefer-suspense-query"), 0);
+    expect(countFor(diagnostics, "prefer-suspense-query")).toBe(0);
   });
 
-  it("honours configurable roots", () => {
-    const diagnostics = lint({
+  it("honours configurable roots", async () => {
+    const diagnostics = await lint({
       files: { "a.ts": `export const x = () => backend.things.useQuery();\n` },
       rules: {
         "magic/prefer-suspense-query": ["error", { roots: ["backend"] }],
       },
     });
 
-    assert.equal(countFor(diagnostics, "prefer-suspense-query"), 1);
+    expect(countFor(diagnostics, "prefer-suspense-query")).toBe(1);
   });
 
-  it("reports optional-chained call sites (api?.things.useQuery())", () => {
-    const diagnostics = lint({
+  it("reports optional-chained call sites (api?.things.useQuery())", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.ts": `export const x = () => api?.things.useQuery();\nexport const y = () => api.things.useQuery?.();\n`,
       },
     });
 
-    assert.equal(countFor(diagnostics, "prefer-suspense-query"), 2);
+    expect(countFor(diagnostics, "prefer-suspense-query")).toBe(2);
   });
 
-  it("ignores useMutation — only the configured hooks are steered", () => {
-    const diagnostics = lint({
+  it("ignores useMutation — only the configured hooks are steered", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.ts": `export const x = () => api.things.create.useMutation();\n`,
       },
     });
 
-    assert.equal(countFor(diagnostics, "prefer-suspense-query"), 0);
+    expect(countFor(diagnostics, "prefer-suspense-query")).toBe(0);
   });
 });
 
-describe("magic/no-ancestor-directory-import", () => {
+describe.concurrent("magic/no-ancestor-directory-import", () => {
   const rules = { "magic/no-ancestor-directory-import": "error" };
 
-  it("reports the ancestor spellings that route through an index", () => {
-    const diagnostics = lint({
+  it("reports the ancestor spellings that route through an index", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "src/feature/nested/a.ts": `import { a } from "..";
@@ -392,11 +391,11 @@ export const use = [a, b, c, d, e];
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-ancestor-directory-import"), 5);
+    expect(countFor(diagnostics, "no-ancestor-directory-import")).toBe(5);
   });
 
-  it("reports the own-directory index too", () => {
-    const diagnostics = lint({
+  it("reports the own-directory index too", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "src/a.ts": `import { a } from ".";
@@ -406,11 +405,11 @@ export const use = [a, b];
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-ancestor-directory-import"), 2);
+    expect(countFor(diagnostics, "no-ancestor-directory-import")).toBe(2);
   });
 
-  it("leaves sibling and descendant imports alone", () => {
-    const diagnostics = lint({
+  it("leaves sibling and descendant imports alone", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "src/feature/a.ts": `import { a } from "./thing";
@@ -422,11 +421,11 @@ export const use = [a, b, c, d];
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-ancestor-directory-import"), 0);
+    expect(countFor(diagnostics, "no-ancestor-directory-import")).toBe(0);
   });
 
-  it("leaves bare and aliased specifiers alone", () => {
-    const diagnostics = lint({
+  it("leaves bare and aliased specifiers alone", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "src/a.ts": `import { a } from "react";
@@ -437,13 +436,13 @@ export const use = [a, b, c];
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-ancestor-directory-import"), 0);
+    expect(countFor(diagnostics, "no-ancestor-directory-import")).toBe(0);
   });
 
   // `index.module.css` has basename `index.module`, not `index` — the naive
   // "starts with index" check would swallow every CSS-module import.
-  it("does not treat index.module.css as an index file", () => {
-    const diagnostics = lint({
+  it("does not treat index.module.css as an index file", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "src/feature/a.ts": `import styles from "../index.module.css";
@@ -452,11 +451,11 @@ export const use = styles;
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-ancestor-directory-import"), 0);
+    expect(countFor(diagnostics, "no-ancestor-directory-import")).toBe(0);
   });
 
-  it("covers re-export forms, which the original rule missed", () => {
-    const diagnostics = lint({
+  it("covers re-export forms, which the original rule missed", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "src/feature/a.ts": `export * from "..";
@@ -466,15 +465,15 @@ export const own = 1;
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-ancestor-directory-import"), 2);
+    expect(countFor(diagnostics, "no-ancestor-directory-import")).toBe(2);
   });
 });
 
-describe("magic/react-require-autocomplete", () => {
+describe.concurrent("magic/react-require-autocomplete", () => {
   const rules = { "magic/react-require-autocomplete": "error" };
 
-  it("reports an autofillable input with no autoComplete", () => {
-    const diagnostics = lint({
+  it("reports an autofillable input with no autoComplete", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.tsx": `export const A = () => <input type="text" />;
@@ -484,11 +483,11 @@ export const C = () => <input />;
       },
     });
 
-    assert.equal(countFor(diagnostics, "react-require-autocomplete"), 3);
+    expect(countFor(diagnostics, "react-require-autocomplete")).toBe(3);
   });
 
-  it("accepts either casing of the attribute", () => {
-    const diagnostics = lint({
+  it("accepts either casing of the attribute", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.tsx": `export const A = () => <input type="text" autoComplete="name" />;
@@ -497,11 +496,11 @@ export const B = () => <input type="text" autocomplete="off" />;
       },
     });
 
-    assert.equal(countFor(diagnostics, "react-require-autocomplete"), 0);
+    expect(countFor(diagnostics, "react-require-autocomplete")).toBe(0);
   });
 
-  it("ignores input types the browser cannot autofill", () => {
-    const diagnostics = lint({
+  it("ignores input types the browser cannot autofill", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.tsx": `export const A = () => <input type="checkbox" />;
@@ -511,22 +510,22 @@ export const C = () => <input type="file" />;
       },
     });
 
-    assert.equal(countFor(diagnostics, "react-require-autocomplete"), 0);
+    expect(countFor(diagnostics, "react-require-autocomplete")).toBe(0);
   });
 
-  it("matches the type attribute case-insensitively, as HTML does", () => {
-    const diagnostics = lint({
+  it("matches the type attribute case-insensitively, as HTML does", async () => {
+    const diagnostics = await lint({
       rules,
       files: { "a.tsx": `export const A = () => <input type="TEXT" />;\n` },
     });
 
-    assert.equal(countFor(diagnostics, "react-require-autocomplete"), 1);
+    expect(countFor(diagnostics, "react-require-autocomplete")).toBe(1);
   });
 
   // Both divergences from the upstream rule, and both exist to avoid reporting
   // on code where the answer is unknowable from syntax.
-  it("skips spread attributes and computed types", () => {
-    const diagnostics = lint({
+  it("skips spread attributes and computed types", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.tsx": `export const A = (props) => <input type="text" {...props} />;
@@ -535,11 +534,11 @@ export const B = ({ kind }) => <input type={kind} />;
       },
     });
 
-    assert.equal(countFor(diagnostics, "react-require-autocomplete"), 0);
+    expect(countFor(diagnostics, "react-require-autocomplete")).toBe(0);
   });
 
-  it("honours inputComponents", () => {
-    const diagnostics = lint({
+  it("honours inputComponents", async () => {
+    const diagnostics = await lint({
       files: {
         "a.tsx": `export const A = () => <TextField type="email" />;
 export const B = () => <Other type="email" />;
@@ -553,15 +552,15 @@ export const B = () => <Other type="email" />;
       },
     });
 
-    assert.equal(countFor(diagnostics, "react-require-autocomplete"), 1);
+    expect(countFor(diagnostics, "react-require-autocomplete")).toBe(1);
   });
 });
 
-describe("magic/react-hooks-strict-return", () => {
+describe.concurrent("magic/react-hooks-strict-return", () => {
   const rules = { "magic/react-hooks-strict-return": "error" };
 
-  it("reports a hook returning more than two tuple values", () => {
-    const diagnostics = lint({
+  it("reports a hook returning more than two tuple values", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.ts": `export const useThing = () => {
@@ -574,11 +573,11 @@ export function useOther() {
       },
     });
 
-    assert.equal(countFor(diagnostics, "react-hooks-strict-return"), 2);
+    expect(countFor(diagnostics, "react-hooks-strict-return")).toBe(2);
   });
 
-  it("allows a two-value tuple and an object of any size", () => {
-    const diagnostics = lint({
+  it("allows a two-value tuple and an object of any size", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.ts": `export const useThing = () => {
@@ -591,11 +590,11 @@ export const useOther = () => {
       },
     });
 
-    assert.equal(countFor(diagnostics, "react-hooks-strict-return"), 0);
+    expect(countFor(diagnostics, "react-hooks-strict-return")).toBe(0);
   });
 
-  it("ignores plain functions that are not hooks", () => {
-    const diagnostics = lint({
+  it("ignores plain functions that are not hooks", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.ts": `export const buildTriple = () => {
@@ -608,13 +607,13 @@ export const user = () => {
       },
     });
 
-    assert.equal(countFor(diagnostics, "react-hooks-strict-return"), 0);
+    expect(countFor(diagnostics, "react-hooks-strict-return")).toBe(0);
   });
 
   // The innermost function owns the return, so a big tuple built inside a
   // callback is the callback's business, not the hook's.
-  it("attributes a return to the nearest enclosing function", () => {
-    const diagnostics = lint({
+  it("attributes a return to the nearest enclosing function", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.ts": `export const useThing = () => {
@@ -627,10 +626,10 @@ export const user = () => {
       },
     });
 
-    assert.equal(countFor(diagnostics, "react-hooks-strict-return"), 0);
+    expect(countFor(diagnostics, "react-hooks-strict-return")).toBe(0);
   });
 
-  it("honours maximumReturnValues", () => {
+  it("honours maximumReturnValues", async () => {
     const files = {
       "a.ts": `export const useThing = () => {
   return [1, 2, 3];
@@ -638,7 +637,7 @@ export const user = () => {
 `,
     };
 
-    const strict = lint({
+    const strict = await lint({
       files,
       rules: {
         "magic/react-hooks-strict-return": [
@@ -647,7 +646,7 @@ export const user = () => {
         ],
       },
     });
-    const lenient = lint({
+    const lenient = await lint({
       files,
       rules: {
         "magic/react-hooks-strict-return": [
@@ -657,18 +656,18 @@ export const user = () => {
       },
     });
 
-    assert.equal(countFor(strict, "react-hooks-strict-return"), 1);
-    assert.equal(countFor(lenient, "react-hooks-strict-return"), 0);
+    expect(countFor(strict, "react-hooks-strict-return")).toBe(1);
+    expect(countFor(lenient, "react-hooks-strict-return")).toBe(0);
   });
 });
 
-describe("magic/no-manual-classname", () => {
+describe.concurrent("magic/no-manual-classname", () => {
   const rules = { "magic/no-manual-classname": "error" };
 
   // The screenshot this rule was written for: a Record of class strings whose
   // leading spaces hold the concatenation together.
-  it("reports the side-class Record map interpolated into a template literal", () => {
-    const diagnostics = lint({
+  it("reports the side-class Record map interpolated into a template literal", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.tsx": `type Side = "left" | "right";
@@ -683,13 +682,13 @@ export const Handle = ({ side }: { side: Side }) => (
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-manual-classname"), 1);
-    assert.match(diagnostics[0].message, /hand-rolled variant table/);
-    assert.match(diagnostics[0].message, /cva/);
+    expect(countFor(diagnostics, "no-manual-classname")).toBe(1);
+    expect(diagnostics[0].message).toMatch(/hand-rolled variant table/);
+    expect(diagnostics[0].message).toMatch(/cva/);
   });
 
-  it("finds the lookup table even when it is declared after the JSX", () => {
-    const diagnostics = lint({
+  it("finds the lookup table even when it is declared after the JSX", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.tsx": `export const Handle = ({ side }: { side: "left" | "right" }) => (
@@ -700,15 +699,15 @@ const SIDE_CLASS = { left: " ws-x-left", right: " ws-x-right" };
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-manual-classname"), 1);
-    assert.match(diagnostics[0].message, /hand-rolled variant table/);
+    expect(countFor(diagnostics, "no-manual-classname")).toBe(1);
+    expect(diagnostics[0].message).toMatch(/hand-rolled variant table/);
   });
 
   // marginalia.tsx as it is actually written: the table is spliced together in
   // a `const`, one line above the JSX, so the variant message has to survive
   // the hop through the variable.
-  it("keeps the cva/tv message when the splice happens in a const", () => {
-    const diagnostics = lint({
+  it("keeps the cva/tv message when the splice happens in a const", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.tsx": `type Side = "left" | "right" | "inline";
@@ -725,13 +724,13 @@ export const Marginalia = ({ side }: { side: Side }) => {
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-manual-classname"), 1);
-    assert.match(diagnostics[0].message, /`SIDE_CLASS`/);
-    assert.match(diagnostics[0].message, /cva/);
+    expect(countFor(diagnostics, "no-manual-classname")).toBe(1);
+    expect(diagnostics[0].message).toMatch(/`SIDE_CLASS`/);
+    expect(diagnostics[0].message).toMatch(/cva/);
   });
 
-  it("reports the three inline shapes: template, concat, ternary", () => {
-    const diagnostics = lint({
+  it("reports the three inline shapes: template, concat, ternary", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.tsx": `export const A = ({ x }: { x: string }) => <div className={\`p-2 \${x}\`} />;
@@ -741,11 +740,11 @@ export const C = ({ on }: { on: boolean }) => <div className={on ? "p-2" : "p-4"
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-manual-classname"), 3);
+    expect(countFor(diagnostics, "no-manual-classname")).toBe(3);
   });
 
-  it("reports `&&` but leaves `||` and `??` alone — those read as a default", () => {
-    const diagnostics = lint({
+  it("reports `&&` but leaves `||` and `??` alone — those read as a default", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.tsx": `export const A = ({ on }: { on: boolean }) => <div className={on && "p-2"} />;
@@ -755,12 +754,12 @@ export const C = ({ own }: { own?: string }) => <div className={own ?? "p-2"} />
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-manual-classname"), 1);
-    assert.match(diagnostics[0].message, /`&&`/);
+    expect(countFor(diagnostics, "no-manual-classname")).toBe(1);
+    expect(diagnostics[0].message).toMatch(/`&&`/);
   });
 
-  it("follows a same-file const into the attribute", () => {
-    const diagnostics = lint({
+  it("follows a same-file const into the attribute", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.tsx": `export const A = ({ on }: { on: boolean }) => {
@@ -771,13 +770,13 @@ export const C = ({ own }: { own?: string }) => <div className={own ?? "p-2"} />
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-manual-classname"), 1);
-    assert.match(diagnostics[0].message, /`cls` is assembled by hand/);
+    expect(countFor(diagnostics, "no-manual-classname")).toBe(1);
+    expect(diagnostics[0].message).toMatch(/`cls` is assembled by hand/);
   });
 
   // Everything the rule steers people towards has to survive it.
-  it("leaves cn/clsx/cva/tv calls, plain literals and static templates alone", () => {
-    const diagnostics = lint({
+  it("leaves cn/clsx/cva/tv calls, plain literals and static templates alone", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.tsx": `declare const cn: (...parts: unknown[]) => string;
@@ -793,11 +792,11 @@ export const G = ({ styles }: { styles: { root: string } }) => <div className={s
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-manual-classname"), 0);
+    expect(countFor(diagnostics, "no-manual-classname")).toBe(0);
   });
 
-  it("only looks at the configured attributes", () => {
-    const diagnostics = lint({
+  it("only looks at the configured attributes", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.tsx": `export const A = ({ x }: { x: string }) => <img title={\`t \${x}\`} alt={"a" + x} />;
@@ -805,10 +804,10 @@ export const G = ({ styles }: { styles: { root: string } }) => <div className={s
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-manual-classname"), 0);
+    expect(countFor(diagnostics, "no-manual-classname")).toBe(0);
   });
 
-  it("honours the attributes option (NativeWind's extra class props)", () => {
+  it("honours the attributes option (NativeWind's extra class props)", async () => {
     const files = {
       "a.tsx": `export const A = ({ x }: { x: string }) => (
   <ScrollView contentContainerClassName={\`p-2 \${x}\`} />
@@ -816,8 +815,8 @@ export const G = ({ styles }: { styles: { root: string } }) => <div className={s
 `,
     };
 
-    const byDefault = lint({ files, rules });
-    const configured = lint({
+    const byDefault = await lint({ files, rules });
+    const configured = await lint({
       files,
       rules: {
         "magic/no-manual-classname": [
@@ -827,12 +826,12 @@ export const G = ({ styles }: { styles: { root: string } }) => <div className={s
       },
     });
 
-    assert.equal(countFor(byDefault, "no-manual-classname"), 0);
-    assert.equal(countFor(configured, "no-manual-classname"), 1);
+    expect(countFor(byDefault, "no-manual-classname")).toBe(0);
+    expect(countFor(configured, "no-manual-classname")).toBe(1);
   });
 
-  it("names the repo's own composer in the diagnostic", () => {
-    const diagnostics = lint({
+  it("names the repo's own composer in the diagnostic", async () => {
+    const diagnostics = await lint({
       files: {
         "a.tsx": `export const A = ({ x }: { x: string }) => <div className={"p-2 " + x} />;\n`,
       },
@@ -841,8 +840,8 @@ export const G = ({ styles }: { styles: { root: string } }) => <div className={s
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-manual-classname"), 1);
-    assert.match(diagnostics[0].message, /`tw\(\.\.\.\)`/);
+    expect(countFor(diagnostics, "no-manual-classname")).toBe(1);
+    expect(diagnostics[0].message).toMatch(/`tw\(\.\.\.\)`/);
   });
 
   // The two documented limits of the taint check, asserted so they stay limits
@@ -850,8 +849,8 @@ export const G = ({ styles }: { styles: { root: string } }) => <div className={s
   // The collision that matters in practice: `marginalia.tsx` names its const
   // `className`, and any sibling component with a `className` prop binds the
   // same name. Name matching cannot tell them apart, so it stops.
-  it("gives up when a prop binds the same name as the hand-built const", () => {
-    const diagnostics = lint({
+  it("gives up when a prop binds the same name as the hand-built const", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.tsx": `export const A = ({ on }: { on: boolean }) => {
@@ -863,11 +862,11 @@ export const B = ({ className }: { className: string }) => <div className={class
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-manual-classname"), 0);
+    expect(countFor(diagnostics, "no-manual-classname")).toBe(0);
   });
 
-  it("does not follow `let`, and gives up on a name declared twice", () => {
-    const diagnostics = lint({
+  it("does not follow `let`, and gives up on a name declared twice", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.tsx": `export const A = ({ on }: { on: boolean }) => {
@@ -887,24 +886,24 @@ export const C = () => {
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-manual-classname"), 0);
+    expect(countFor(diagnostics, "no-manual-classname")).toBe(0);
   });
 
-  it("also covers the `class` attribute, for NativeWind and non-React JSX", () => {
-    const diagnostics = lint({
+  it("also covers the `class` attribute, for NativeWind and non-React JSX", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "a.tsx": `export const A = ({ x }: { x: string }) => <div class={\`p-2 \${x}\`} />;\n`,
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-manual-classname"), 1);
+    expect(countFor(diagnostics, "no-manual-classname")).toBe(1);
   });
 
   // Reporting happens in `after()`, so per-file state has to be reset in
   // `before()` — under `createOnce` the closure is shared by the whole run.
-  it("does not leak collected state between files in one run", () => {
-    const diagnostics = lint({
+  it("does not leak collected state between files in one run", async () => {
+    const diagnostics = await lint({
       rules,
       files: {
         "first.tsx": `export const A = ({ on }: { on: boolean }) => {
@@ -916,7 +915,7 @@ export const C = () => {
       },
     });
 
-    assert.equal(countFor(diagnostics, "no-manual-classname"), 1);
-    assert.match(diagnostics[0].file, /first\.tsx/);
+    expect(countFor(diagnostics, "no-manual-classname")).toBe(1);
+    expect(diagnostics[0].file).toMatch(/first\.tsx/);
   });
 });

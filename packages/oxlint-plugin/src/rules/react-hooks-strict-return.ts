@@ -1,6 +1,8 @@
 import {
   defineOxlintRule,
   type EslintRuleModule,
+  fileText,
+  TRIVIUM,
   type RuleContext,
 } from "../rule-api.ts";
 
@@ -19,6 +21,20 @@ const DEFAULT_MAXIMUM = 2;
 
 /** React's own convention for what counts as a hook. */
 const HOOK_NAME = /^use[A-Z0-9]/;
+
+/**
+ * What a file must contain for `HOOK_NAME` to match any identifier in it: the
+ * name spelled out, or a unicode escape that could spell it.
+ */
+const MAY_DECLARE_HOOK = /use[A-Z0-9]|\\u/;
+
+/**
+ * `return [` — the only statement the rule reports on. Parentheses may sit
+ * between the two (`return ([a, b, c])` is still an array argument); anything
+ * else, such as a type assertion, makes the argument something the rule does
+ * not look at.
+ */
+const RETURNS_ARRAY = new RegExp(String.raw`\breturn(?:\(|${TRIVIUM})*\[`);
 
 const FUNCTION_TYPES = new Set([
   "FunctionDeclaration",
@@ -122,6 +138,12 @@ export const reactHooksStrictReturn: EslintRuleModule = defineOxlintRule({
       before() {
         const options = (context.options?.[0] ?? {}) as Options;
         maximum = options.maximumReturnValues ?? DEFAULT_MAXIMUM;
+        // No hook-shaped name in the file, no hook to report on.
+        const text = fileText(context);
+        return (
+          text === undefined ||
+          (MAY_DECLARE_HOOK.test(text) && RETURNS_ARRAY.test(text))
+        );
       },
 
       ReturnStatement(node: unknown) {

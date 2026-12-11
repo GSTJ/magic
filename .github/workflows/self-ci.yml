@@ -12,6 +12,18 @@ name: ✅ Self CI
 #             .github/actions/setup runs before it is tagged.
 #   reusable  ci.yml exactly as a consumer calls it. Its `$/` reference loads
 #             the composite from the same commit as the reusable workflow.
+#
+# This repo installs and runs with Bun, so both jobs take the setup action's
+# opt-in `package-manager: bun` path. The pnpm path stays the default for
+# consumers and is what every other repo exercises.
+#
+# TODO(bun-pin): `bun lint`, `bun fmt` and `bun check` only exist in canary
+# today (developed against 1.5.0-canary.1+cf6c71413). setup-bun cannot pin one
+# canary build: `bun-version: 1.5.0-canary.1` resolves to a release tag
+# `bun-v1.5.0-canary.1` that does not exist (404), and the only canary tag is
+# the moving `canary`. So this tracks `canary` until 1.5.0 is released, then
+# becomes an exact version, here, in the reusable job below and in
+# self-release.yml.
 
 on:
   push:
@@ -34,20 +46,30 @@ jobs:
       - name: 🏗 Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: 🏗 Setup Node + pnpm
+      - name: 🏗 Setup Node + Bun
+        id: setup
         uses: ./.github/actions/setup
+        with:
+          package-manager: bun
+          bun-version: canary
 
-      # The same chain `pnpm run check` runs locally, in one step, so the two
+      # `canary` moves, so the log has to say which build this run got.
+      - name: 🔎 Bun build
+        run: echo "bun ${{ steps.setup.outputs.bun-version }} (${{ steps.setup.outputs.bun-revision }})" >> "$GITHUB_STEP_SUMMARY"
+
+      # The same chain `bun run check` runs locally, in one step, so the two
       # cannot drift. `validate-rules` needs the build; `check` orders them.
       - name: ✅ Check
-        run: pnpm run check
+        run: bun run check
 
   reusable:
     name: 🛠️ Reusable workflow
     uses: ./.github/workflows/ci.yml
     with:
-      build-command: pnpm run build
-      test-command: pnpm run test
+      package-manager: bun
+      bun-version: canary
+      build-command: bun run build
+      test-command: bun run test
       # `validate-rules` reads the emitted variant JSON and
       # `validate-observability` walks magic-observability's built module graph,
       # so both have to come after the build. `validate-registry` checks
@@ -57,4 +79,6 @@ jobs:
       # asserts on what fires;
       # `adversarial` runs fixtures/adversarial — end-to-end expected-outcome
       # checks for every variant, the opt-in plugin rules and oxfmt.
-      extra-command: pnpm run validate-rules && pnpm run validate-observability && pnpm run validate-workflows && pnpm run validate-registry && pnpm run validate-renovate && pnpm run smoke && pnpm run adversarial
+      # lint, format and typecheck are left on their defaults on purpose: with
+      # package-manager: bun the reusable workflow runs them as `bun run ...`.
+      extra-command: bun run validate-rules && bun run validate-observability && bun run validate-workflows && bun run validate-registry && bun run validate-renovate && bun run smoke && bun run adversarial

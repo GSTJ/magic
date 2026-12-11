@@ -15,7 +15,7 @@
    sections.
 3. `magic-readme check` runs seven mechanical rules over any README and exits 1 listing what is
    off.
-4. In this repo, `pnpm run check` runs the same validator over every package README plus the root
+4. In this repo, `bun run check` runs the same validator over every package README plus the root
    one.
 
 ```sh

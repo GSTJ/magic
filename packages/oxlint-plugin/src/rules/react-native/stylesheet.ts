@@ -11,7 +11,7 @@
  * the divergence is called out at the site and in the rule that depends on it.
  */
 
-import type { RuleContext } from "../../rule-api.ts";
+import { mayMention, type RuleContext } from "../../rule-api.ts";
 
 export type Node = { type?: string; [key: string]: unknown };
 
@@ -35,6 +35,33 @@ export const styleSheetObjectNames = (context: RuleContext): string[] => {
   ];
   return Array.isArray(configured) ? (configured as string[]) : ["StyleSheet"];
 };
+
+const CREATE = ["create"];
+
+/**
+ * Could this file contain a `StyleSheet.create(...)` call at all? Both the
+ * object name and `create` have to be spelled in it. For a rule's `before()`.
+ */
+export const mayDeclareStyleSheet = (
+  text: string | undefined,
+  objectNames: string[],
+): boolean => mayMention(text, objectNames) && mayMention(text, CREATE);
+
+const STYLE_ATTRIBUTE = /style/i;
+
+/**
+ * Could this file contain an attribute `isStyleAttribute` accepts? JSX
+ * attribute names are spelled verbatim, so the same case-insensitive search
+ * over the whole file is a sound upper bound.
+ */
+export const mayHaveStyleAttribute = (text: string | undefined): boolean =>
+  text === undefined || STYLE_ATTRIBUTE.test(text);
+
+const COLOR_KEY = /color|\\u/i;
+
+/** Could this file contain a property key `no-color-literals` looks at? */
+export const mayHaveColorKey = (text: string | undefined): boolean =>
+  text === undefined || COLOR_KEY.test(text);
 
 /** `StyleSheet.create(...)`, for any of the configured object names. */
 export const isStyleSheetDeclaration = (
@@ -75,6 +102,8 @@ export const styleDeclarations = (node: Node): Node[] => {
   );
 };
 
+const styleAttributeNames = new Map<string, boolean>();
+
 /**
  * Upstream matches *any* attribute whose name contains "style", case
  * insensitively — `contentContainerStyle` and `myStyleThing` both count.
@@ -85,7 +114,16 @@ export const isStyleAttribute = (node: unknown): boolean => {
   const attribute = asNode(node);
   if (attribute?.type !== "JSXAttribute") return false;
   const name = asNode(attribute.name)?.name;
-  return typeof name === "string" && name.toLowerCase().includes("style");
+  if (typeof name !== "string") return false;
+
+  // Asked once per JSX attribute in the file, over a vocabulary of a few dozen
+  // prop names, so the lower-cased search is remembered per name.
+  let styled = styleAttributeNames.get(name);
+  if (styled === undefined) {
+    styled = name.toLowerCase().includes("style");
+    styleAttributeNames.set(name, styled);
+  }
+  return styled;
 };
 
 /** `<View style={[a, b]} />` — the only array shape upstream unpacks. */
@@ -271,21 +309,24 @@ export const collectColorLiterals = (
  * `styles.container` — an `x.y` where both halves are plain identifiers and the
  * whole thing is not itself the object of another member expression. That last
  * clause is why `styles.a.color` marks nothing as used.
+ *
+ * Records into `references` (sheet name -> entry names) rather than returning
+ * an `"x.y"` string for the caller to split again: this runs for every member
+ * expression in the file, and almost none of them is a style reference.
  */
-export const potentialStyleReference = (node: Node): string | undefined => {
+export const recordStyleReference = (
+  node: Node,
+  references: Map<string, Set<string>>,
+): void => {
   const object = asNode(node.object);
+  if (object?.type !== "Identifier" || typeof object.name !== "string") return;
   const property = asNode(node.property);
-  const parent = asNode(node.parent);
-
-  if (
-    object?.type === "Identifier" &&
-    typeof object.name === "string" &&
-    property?.type === "Identifier" &&
-    typeof property.name === "string" &&
-    parent?.type !== "MemberExpression"
-  ) {
-    return `${object.name}.${property.name}`;
+  if (property?.type !== "Identifier" || typeof property.name !== "string") {
+    return;
   }
+  if (asNode(node.parent)?.type === "MemberExpression") return;
 
-  return undefined;
+  const entries = references.get(object.name);
+  if (entries) entries.add(property.name);
+  else references.set(object.name, new Set([property.name]));
 };

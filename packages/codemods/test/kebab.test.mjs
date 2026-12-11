@@ -1,8 +1,7 @@
-import assert from "node:assert/strict";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, describe, it } from "node:test";
 
 import {
   isKebabCase,
@@ -108,7 +107,7 @@ describe("the builtin kebab-case check matches oxlint", () => {
   let oxlintReported;
   let oxlintSuggested;
 
-  before(() => {
+  beforeAll(() => {
     directory = mkdtempSync(join(tmpdir(), "magic-kebab-corpus-"));
     mkdirSync(join(directory, "src"));
     names = corpus();
@@ -147,15 +146,21 @@ describe("the builtin kebab-case check matches oxlint", () => {
     );
   });
 
-  after(() => rmSync(directory, { recursive: true, force: true }));
+  afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
   it("generates a corpus with violations on both sides of the line", () => {
-    assert.ok(names.length > 500, `corpus too small: ${names.length}`);
-    assert.ok(oxlintReported.size > 50, "corpus has almost no violations");
-    assert.ok(
+    expect(
+      names.length > 500,
+      `corpus too small: ${names.length}`,
+    ).toBeTruthy();
+    expect(
+      oxlintReported.size > 50,
+      "corpus has almost no violations",
+    ).toBeTruthy();
+    expect(
       oxlintReported.size < names.length - 50,
       "corpus is almost all violations",
-    );
+    ).toBeTruthy();
   });
 
   it("agrees with oxlint on every name in the corpus", () => {
@@ -166,11 +171,10 @@ describe("the builtin kebab-case check matches oxlint", () => {
           `${JSON.stringify(name)}: builtin says ${isKebabCase(name) ? "ok" : "violation"}, oxlint says ${oxlintReported.has(name) ? "violation" : "ok"}`,
       );
 
-    assert.deepEqual(
+    expect(
       disagreements,
-      [],
       `${disagreements.length} of ${names.length} names disagree`,
-    );
+    ).toStrictEqual([]);
   });
 
   it("suggests the same rename target oxlint does", () => {
@@ -181,25 +185,25 @@ describe("the builtin kebab-case check matches oxlint", () => {
           `${name}: builtin ${kebabifyBasename(name)}, oxlint ${target}`,
       );
 
-    assert.deepEqual(disagreements, []);
+    expect(disagreements).toStrictEqual([]);
   });
 
   it("only ever produces targets the rule accepts", () => {
     for (const name of names) {
-      assert.ok(
+      expect(
         isKebabCase(kebabifyBasename(name)),
         `${name} -> ${kebabifyBasename(name)} would still be a violation`,
-      );
+      ).toBeTruthy();
     }
   });
 });
 
 describe("kebab helpers", () => {
   it("only examines the first dot-segment", () => {
-    assert.equal(stemOf("Bravo.test.ts"), "Bravo");
-    assert.equal(stemOf("charlie.Test.ts"), "charlie");
-    assert.equal(isKebabCase("charlie.Test.ts"), true);
-    assert.equal(isKebabCase("Bravo.test.ts"), false);
+    expect(stemOf("Bravo.test.ts")).toBe("Bravo");
+    expect(stemOf("charlie.Test.ts")).toBe("charlie");
+    expect(isKebabCase("charlie.Test.ts")).toBe(true);
+    expect(isKebabCase("Bravo.test.ts")).toBe(false);
   });
 
   it("accepts the punctuation file-based routers rely on", () => {
@@ -210,33 +214,31 @@ describe("kebab helpers", () => {
       "_layout.tsx",
       "$ref.ts",
     ]) {
-      assert.equal(isKebabCase(name), true, name);
+      expect(isKebabCase(name), name).toBe(true);
     }
   });
 
   it("rejects uppercase, interior underscores and spaces, and nothing else", () => {
-    assert.equal(isKebabCase("Foo.ts"), false);
-    assert.equal(isKebabCase("foo_bar.ts"), false);
-    assert.equal(isKebabCase("with space.ts"), false);
-    assert.equal(isKebabCase("_foo_.ts"), true);
-    assert.equal(isKebabCase("a--b.ts"), true);
+    expect(isKebabCase("Foo.ts")).toBe(false);
+    expect(isKebabCase("foo_bar.ts")).toBe(false);
+    expect(isKebabCase("with space.ts")).toBe(false);
+    expect(isKebabCase("_foo_.ts")).toBe(true);
+    expect(isKebabCase("a--b.ts")).toBe(true);
   });
 
   it("handles long underscore runs without regex backtracking", () => {
     const underscores = "_".repeat(100_000);
-    assert.equal(isKebabCase(`${underscores}foo${underscores}.ts`), true);
-    assert.equal(
-      kebabifyStem(`${underscores}Foo${underscores}`),
+    expect(isKebabCase(`${underscores}foo${underscores}.ts`)).toBe(true);
+    expect(kebabifyStem(`${underscores}Foo${underscores}`)).toBe(
       `${underscores}foo${underscores}`,
     );
   });
 
   it("preserves everything after the stem when renaming", () => {
-    assert.equal(
-      kebabifyBasename("MyComponent.test.tsx"),
+    expect(kebabifyBasename("MyComponent.test.tsx")).toBe(
       "my-component.test.tsx",
     );
-    assert.equal(kebabifyBasename("Theme.ios.ts"), "theme.ios.ts");
-    assert.equal(kebabifyStem("_Private"), "_private");
+    expect(kebabifyBasename("Theme.ios.ts")).toBe("theme.ios.ts");
+    expect(kebabifyStem("_Private")).toBe("_private");
   });
 });

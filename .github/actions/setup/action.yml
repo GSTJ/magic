@@ -1,7 +1,8 @@
 name: Setup Node + pnpm
 description: >
   Node + pnpm bootstrap with the pnpm store cache on by default and a frozen
-  install. Consume it as GSTJ/magic/.github/actions/setup@v1.
+  install. Consume it as GSTJ/magic/.github/actions/setup@v1. Pass
+  package-manager: bun for Node + Bun instead.
 
 # Deliberately does NOT check out the repo: a composite action cannot run before
 # its own repository is on disk, so the caller keeps its own `actions/checkout`
@@ -20,6 +21,23 @@ description: >
 #                node-auth-token.
 
 inputs:
+  package-manager:
+    description: >
+      pnpm (the default) or bun. bun skips pnpm entirely: it installs Bun with
+      oven-sh/setup-bun, caches Bun's install cache keyed on bun.lock instead of
+      the pnpm store, and turns the default install command into
+      `bun install --frozen-lockfile`. Node is still set up, because a publish
+      step and every `#!/usr/bin/env node` bin still need it.
+    required: false
+    default: pnpm
+  bun-version:
+    description: >
+      Bun version, for package-manager: bun only. Empty lets setup-bun read
+      package.json (packageManager, then engines.bun) and fall back to latest.
+      setup-bun takes latest, canary, an exact release such as 1.4.5, a range,
+      or a commit SHA that is a release tag.
+    required: false
+    default: ""
   node-version:
     description: Explicit Node version. Empty reads node-version-file instead.
     required: false
@@ -37,7 +55,9 @@ inputs:
     required: false
     default: "."
   cache:
-    description: Cache the pnpm store, keyed on the lockfile. On by default.
+    description: >
+      Cache the pnpm store, keyed on the lockfile. On by default. With
+      package-manager: bun it is Bun's install cache, keyed on bun.lock.
     required: false
     default: "true"
   cache-dependency-path:
@@ -49,7 +69,10 @@ inputs:
     required: false
     default: "true"
   install-command:
-    description: Install command. Keep --frozen-lockfile unless you have a reason.
+    description: >
+      Install command. Keep --frozen-lockfile unless you have a reason. With
+      package-manager: bun, leaving this on its default runs
+      `bun install --frozen-lockfile` instead.
     required: false
     default: pnpm install --frozen-lockfile
   registry-url:
@@ -101,16 +124,33 @@ outputs:
     description: Whether the pnpm store cache was restored exactly.
     value: ${{ steps.setup-node.outputs.cache-hit }}
   pnpm-store-path:
-    description: Absolute path of the pnpm store.
+    description: Absolute path of the pnpm store. Empty with package-manager bun.
     value: ${{ steps.pnpm-store.outputs.path }}
+  bun-version:
+    description: The Bun version that ended up installed. Empty with pnpm.
+    value: ${{ steps.setup-bun.outputs.bun-version }}
+  bun-revision:
+    description: The Bun revision that ended up installed. Empty with pnpm.
+    value: ${{ steps.setup-bun.outputs.bun-revision }}
+  bun-cache-hit:
+    description: Whether Bun's install cache was restored exactly. Empty with pnpm.
+    value: ${{ steps.bun-cache.outputs.cache-hit }}
 
 runs:
   using: composite
   steps:
     - name: 🏗 Setup pnpm
+      if: inputs.package-manager != 'bun'
       uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
       with:
         version: ${{ inputs.pnpm-version }}
+
+    - name: 🏗 Setup Bun
+      id: setup-bun
+      if: inputs.package-manager == 'bun'
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: ${{ inputs.bun-version }}
 
     - name: 🔎 Resolve setup inputs
       id: resolve
@@ -125,8 +165,14 @@ runs:
         IN_NODE_AUTH_TOKEN: ${{ inputs.node-auth-token }}
         IN_TURBO_CACHE: ${{ inputs.turbo-cache }}
         IN_PACKAGE_IMPORT_METHOD: ${{ inputs.package-import-method }}
+        IN_PACKAGE_MANAGER: ${{ inputs.package-manager }}
       run: |
         set -euo pipefail
+
+        case "$IN_PACKAGE_MANAGER" in
+          pnpm | bun) ;;
+          *) echo "::error::package-manager must be pnpm or bun (got '$IN_PACKAGE_MANAGER')."; exit 1 ;;
+        esac
 
         wd="${IN_WORKING_DIRECTORY:-.}"
         wd="${wd%/}"
@@ -155,7 +201,24 @@ runs:
         # fail. Fall back to the repo root, then to no cache at all.
         cache=""
         cache_dependency_path=""
-        if [ "$IN_CACHE" = "true" ]; then
+        bun_cache=false
+        bun_lockfile=""
+        if [ "$IN_CACHE" = "true" ] && [ "$IN_PACKAGE_MANAGER" = "bun" ]; then
+          # setup-node has no bun cache, so `cache` stays empty and the Bun
+          # install cache step below does the work, with the same fallbacks.
+          if [ -n "$IN_CACHE_DEPENDENCY_PATH" ]; then
+            bun_lockfile="$IN_CACHE_DEPENDENCY_PATH"
+          elif [ -f "$(under bun.lock)" ]; then
+            bun_lockfile="$(under bun.lock)"
+          elif [ -f bun.lock ]; then
+            bun_lockfile="bun.lock"
+          fi
+          if [ -n "$bun_lockfile" ]; then
+            bun_cache=true
+          else
+            echo "::warning::No bun.lock under '$wd' or the repo root, so the Bun install cache is off."
+          fi
+        elif [ "$IN_CACHE" = "true" ]; then
           if [ -n "$IN_CACHE_DEPENDENCY_PATH" ]; then
             cache_dependency_path="$IN_CACHE_DEPENDENCY_PATH"
           elif [ -f "$(under pnpm-lock.yaml)" ]; then
@@ -212,6 +275,8 @@ runs:
           echo "turbo-cache=$turbo_cache"
           echo "turbo-cache-path=$(under .turbo)"
           echo "package-import-method=$import_method"
+          echo "bun-cache=$bun_cache"
+          echo "bun-lockfile=$bun_lockfile"
         } >> "$GITHUB_OUTPUT"
 
     - name: 🏗 Setup Node
@@ -234,8 +299,22 @@ runs:
           turbo-${{ runner.os }}-${{ runner.arch }}-${{ github.repository_id }}-${{ github.job }}-
           turbo-${{ runner.os }}-${{ runner.arch }}-${{ github.repository_id }}-
 
+    # Bun's global install cache: the tarballs `bun install` would otherwise
+    # download again. Keyed on the lockfile, so a dependency change saves a new
+    # entry and an unchanged one is an exact hit.
+    - name: 🏗 Bun install cache
+      id: bun-cache
+      if: steps.resolve.outputs.bun-cache == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.bun/install/cache
+        key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(steps.resolve.outputs.bun-lockfile) }}
+        restore-keys: |
+          bun-${{ runner.os }}-${{ runner.arch }}-
+
     - name: 🔎 Report pnpm store
       id: pnpm-store
+      if: inputs.package-manager != 'bun'
       shell: bash
       working-directory: ${{ steps.resolve.outputs.working-directory }}
       run: echo "path=$(pnpm store path 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
@@ -258,4 +337,6 @@ runs:
         # ignores is inert, so setting both costs nothing and neither is a file.
         npm_config_package_import_method: ${{ steps.resolve.outputs.package-import-method }}
         PNPM_CONFIG_PACKAGE_IMPORT_METHOD: ${{ steps.resolve.outputs.package-import-method }}
-      run: ${{ inputs.install-command }}
+      # The pnpm default is the only value swapped: a caller that wrote its own
+      # install command gets exactly that, whichever package manager it named.
+      run: ${{ inputs.package-manager == 'bun' && inputs.install-command == 'pnpm install --frozen-lockfile' && 'bun install --frozen-lockfile' || inputs.install-command }}

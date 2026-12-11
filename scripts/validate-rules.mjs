@@ -1,5 +1,6 @@
 /**
- * Fail the build when a config names a rule oxlint does not have.
+ * Fail the build when a config names a rule oxlint does not have, or one
+ * `bun lint` does not have.
  *
  * oxlint treats an unknown rule name as a fatal config error, not a warning, so
  * a single stale name takes down every consumer at once. Rules get renamed and
@@ -8,7 +9,13 @@
  * gone by 1.75), which makes this the most valuable check in the repo.
  *
  * Source of truth is oxlint's own shipped JSON schema, so the check tracks
- * whatever oxlint version is installed.
+ * whatever oxlint version is installed. The published configs stay oxlint
+ * configs, so that pass is the one consumers depend on.
+ *
+ * This repo lints itself with `bun lint`, which reads the same configs, so the
+ * same names are then checked against the rules the running bun ships
+ * (`bun lint --rules`). A name only one of the two linters knows is a config
+ * that works for consumers and not here, or the other way round.
  *
  * The schema cannot know about JS-plugin namespaces, so `magic/*` gets its own
  * pass below, against the built plugin's actual rule map. Verified on 1.75.0
@@ -17,6 +24,7 @@
  * applies, and the same check has to reach the docs, where a wrong rule name is
  * a config a consumer will paste and cannot run.
  */
+import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative } from "node:path";
@@ -67,7 +75,7 @@ const variants = VARIANT_FILES.filter((file) => present.has(file));
 
 if (variants.length !== VARIANT_FILES.length) {
   process.stderr.write(
-    `validate-rules: expected ${VARIANT_FILES.length} emitted variants, found ${variants.length}. Run \`pnpm build\` first.\n`,
+    `validate-rules: expected ${VARIANT_FILES.length} emitted variants, found ${variants.length}. Run \`bun run build\` first.\n`,
   );
   process.exit(1);
 }
@@ -108,10 +116,58 @@ process.stdout.write(
 );
 
 // --------------------------------------------------------------------------
-// Pass 2 — `magic/*` names, against the plugin that actually ships.
+// Pass 1b — the same names, against the linter this repo actually runs.
 // --------------------------------------------------------------------------
 
 const repoRoot = join(import.meta.dirname, "..");
+
+/**
+ * Every rule `bun lint` ships, under its canonical id and each alias (core
+ * rules are listed bare with an `eslint/` alias, the reverse of oxlint's
+ * schema). `--no-script` skips the root `lint` script and asks the built-in.
+ */
+const bunRules = JSON.parse(
+  execFileSync(
+    process.versions.bun ? process.execPath : "bun",
+    ["lint", "--no-script", "--rules", "--format", "json"],
+    { cwd: repoRoot, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  ),
+);
+const knownToBun = new Set(
+  bunRules.flatMap((rule) => [rule.id, ...rule.aliases]),
+);
+
+const isKnownToBun = (name) => {
+  const namespace = name.includes("/") ? name.split("/")[0] : null;
+  if (namespace && jsPluginNamespaces.has(namespace)) return true;
+
+  return knownToBun.has(name) || knownToBun.has(`eslint/${name}`);
+};
+
+const bunFailures = variants.flatMap((variant) => {
+  const config = JSON.parse(readFileSync(join(configDir, variant), "utf8"));
+  return collectRuleNames(config)
+    .filter((name) => !isKnownToBun(name))
+    .map((name) => `${variant}: rule "${name}" is unknown to bun lint`);
+});
+
+if (bunFailures.length > 0) {
+  process.stderr.write(`${bunFailures.join("\n")}\n`);
+  process.stderr.write(
+    `\nvalidate-rules: ${bunFailures.length} rule name(s) oxlint has and bun lint does not.\n` +
+      `Run \`bun lint --rules\` for the list bun ships.\n`,
+  );
+  process.exit(1);
+}
+
+process.stdout.write(
+  `validate-rules: OK — every rule in ${variants.length} variants is also one of the ${bunRules.length} rules bun lint ships.\n`,
+);
+
+// --------------------------------------------------------------------------
+// Pass 2 — `magic/*` names, against the plugin that actually ships.
+// --------------------------------------------------------------------------
+
 const pluginDir = join(repoRoot, "packages", "oxlint-plugin");
 const pluginModule = await import(join(pluginDir, "dist", "index.js"));
 const pluginRules = new Set(Object.keys(pluginModule.default.rules));

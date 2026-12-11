@@ -1,3 +1,4 @@
+import { expect, test } from "bun:test";
 /**
  * magic-tsconfig had no test until a consumer's `rimraf dist && tsc` started
  * silently emitting nothing on the second run: `base.json` set
@@ -9,7 +10,6 @@
  * The JSON assertions below are cheap; the build-clean-build test is the one
  * that actually reproduces it.
  */
-import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -23,7 +23,6 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
 
 const require_ = createRequire(import.meta.url);
 const packageRoot = join(import.meta.dirname, "..");
@@ -77,40 +76,36 @@ test("no emitting variant turns on `incremental` without saying where the cache 
     );
   });
 
-  assert.deepEqual(
+  expect(
     offenders,
-    [],
     `${offenders.join(", ")} set incremental without tsBuildInfoFile. tsc then ` +
       `writes <config>.tsbuildinfo next to the config, which no ` +
       `\`rimraf <outDir>\` invalidates, and the next build emits nothing.`,
-  );
+  ).toStrictEqual([]);
 });
 
 test("nextjs.json declares `incremental`, so next build stops rewriting tsconfig.json", () => {
   const { compilerOptions } = read("nextjs.json");
 
-  assert.equal(
+  expect(
     compilerOptions.incremental,
-    true,
     "next build writes its suggested `incremental: true` into the consumer's " +
       "tsconfig.json whenever the resolved config lacks the key, reformatting " +
       "the file as it goes. See BUILD_INFO_EXEMPT above.",
-  );
-  assert.equal(
+  ).toBe(true);
+  expect(
     compilerOptions.noEmit,
-    true,
     "the exemption above only holds while this variant cannot emit",
-  );
+  ).toBe(true);
 });
 
 test("the emitting bases still leave `incremental` alone", () => {
   for (const name of ["base.json", "internal-package.json"]) {
     const { compilerOptions = {} } = read(name);
-    assert.equal(
+    expect(
       compilerOptions.incremental,
-      undefined,
       `${name} is extended by configs that emit; build-cache state does not belong in it`,
-    );
+    ).toBe(undefined);
   }
 });
 
@@ -119,8 +114,8 @@ test("internal-package.json still emits declarations only", () => {
   // the README section that tells libraries to use tsconfig.build.json instead
   // gets revisited on purpose rather than by accident.
   const { compilerOptions } = read("internal-package.json");
-  assert.equal(compilerOptions.emitDeclarationOnly, true);
-  assert.equal(compilerOptions.noEmit, false);
+  expect(compilerOptions.emitDeclarationOnly).toBe(true);
+  expect(compilerOptions.noEmit).toBe(false);
 });
 
 test("a library build survives `rimraf out && tsc` twice", () => {
@@ -148,27 +143,26 @@ test("a library build survives `rimraf out && tsc` twice", () => {
       });
 
     build();
-    assert.ok(
+    expect(
       existsSync(join(dir, "build", "index.js")),
       "first build emitted",
-    );
+    ).toBeTruthy();
 
     rmSync(join(dir, "build"), { recursive: true, force: true });
     build();
-    assert.ok(
+    expect(
       existsSync(join(dir, "build", "index.js")),
       "second build emitted nothing after the output dir was removed — " +
         "a stale tsbuildinfo outside outDir is the usual cause",
-    );
+    ).toBeTruthy();
 
     const strays = readdirSync(dir).filter((name) =>
       name.endsWith(".tsbuildinfo"),
     );
-    assert.deepEqual(
+    expect(
       strays,
-      [],
       `base.json left ${strays.join(", ")} next to the tsconfig`,
-    );
+    ).toStrictEqual([]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

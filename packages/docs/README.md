@@ -96,8 +96,8 @@ Keep the classic docs layout: it has persistent navigation, search, and a table 
 
 ```tsx
 // app/(docs)/layout.tsx
-import { createMagicDocsLayout } from "magic-docs/fumadocs";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
+import { createMagicDocsLayout } from "magic-docs/fumadocs";
 
 import { site } from "@/lib/site";
 import { source } from "@/lib/source";
@@ -216,6 +216,7 @@ The portable Next config is:
 ```ts
 // next.config.ts
 import type { NextConfig } from "next";
+
 import { createMDX } from "fumadocs-mdx/next";
 import { createMagicDocsStaticExport } from "magic-docs";
 

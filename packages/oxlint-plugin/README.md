@@ -41,6 +41,9 @@ the [root README](../../README.md#step-2--oxlintconfigmts).
 pnpm add -D magic-oxlint-plugin
 ```
 
+The plugin also loads unchanged in Bun's built-in linter: `bun lint` reads the same config and its
+`jsPlugins`. It only exists in Bun canary builds today.
+
 ## Rules
 
 All eight `magic/*` rules are opt-in. Each one is either a policy call or specific to a
@@ -88,14 +91,14 @@ current file's own directory or an ancestor of it.
 
 ```ts
 // reported: the barrel above you re-exports you, so the graph loops
+import { thing } from ".";
 import { thing } from "..";
 import { thing } from "../index";
-import { thing } from ".";
 export * from "..";
 
 // fine: sideways and downward imports name a real file
-import { thing } from "./thing";
 import { thing } from "../other/index";
+import { thing } from "./thing";
 ```
 
 No options.
@@ -469,5 +472,5 @@ Tests run the real oxlint binary over temp files with the real plugin loaded, so
 they exercise the actual integration rather than a mock context.
 
 ```sh
-pnpm build && pnpm test
+bun run build && bun run test
 ```

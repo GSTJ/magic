@@ -1,8 +1,14 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 
 import { renovateProblems } from "./validate-renovate.mjs";
@@ -323,11 +329,17 @@ test("magic itself is the explicit immediate-update exception", () => {
   const localConfig = JSON.parse(
     readFileSync(join(repoRoot, "renovate.json"), "utf8"),
   );
-  const workspace = readFileSync(join(repoRoot, "pnpm-workspace.yaml"), "utf8");
+  // bun resolves a new release immediately unless `[install] minimumReleaseAge`
+  // (seconds) in bunfig.toml says otherwise, so "0" is either the explicit
+  // value or the absence of the key.
+  const bunfigPath = join(repoRoot, "bunfig.toml");
+  const bunfig = existsSync(bunfigPath)
+    ? Bun.TOML.parse(readFileSync(bunfigPath, "utf8"))
+    : {};
 
   assert.equal(localConfig.minimumReleaseAge, "0 days");
   assert.equal(localConfig.vulnerabilityAlerts.minimumReleaseAge, "0 days");
-  assert.match(workspace, /^minimumReleaseAge: 0$/m);
+  assert.equal(bunfig.install?.minimumReleaseAge ?? 0, 0);
 });
 
 test("a preset with no major gate fails", () => {
