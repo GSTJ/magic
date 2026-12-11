@@ -280,7 +280,7 @@ jobs:
 
       # `$/` resolves against this workflow's repository and running commit,
       # even when the caller's checkout belongs to another repository.
-      - name: 🏗 Setup Node + pnpm
+      - name: 🏗 Setup Node + ${{ inputs.package-manager }}
         uses: $/.github/actions/setup
         with:
           node-version: ${{ inputs.node-version }}

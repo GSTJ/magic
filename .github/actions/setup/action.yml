@@ -1,4 +1,4 @@
-name: Setup Node + pnpm
+name: Setup Node and package manager
 description: >
   Node + pnpm bootstrap with the pnpm store cache on by default and a frozen
   install. Consume it as GSTJ/magic/.github/actions/setup@v1. Pass
