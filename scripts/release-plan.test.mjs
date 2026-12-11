@@ -1,10 +1,10 @@
+import { test } from "bun:test";
 /**
  * The version arithmetic behind the tags consumers reference. It runs once per
  * release, in CI, with nobody watching — which is exactly the code that needs a
  * test in the repo rather than a careful reading.
  */
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   breakingChangeFor,

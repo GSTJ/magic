@@ -21,6 +21,8 @@
  */
 
 export type SourceCode = {
+  /** The whole file. Readable from `before()` under oxlint, bun lint and ESLint. */
+  text?: string;
   getAncestors?: (node: unknown) => { type?: string }[];
   getText?: (node?: unknown) => string;
   getScope?: (node: unknown) => unknown;
@@ -57,9 +59,19 @@ export type RuleFixer = {
  * Visitor map. `before` runs at the start of each file and `after` at the end,
  * under both APIs — the `create` wrapper below reproduces oxlint's hook
  * semantics for ESLint.
+ *
+ * `before` may return `false` to say "this rule has nothing to do in this
+ * file". The linter then calls none of the rule's visitors and not its `after`
+ * hook, and when every JS rule says so it does not walk the file in JavaScript
+ * at all. That walk, not the rule bodies, is what a JS rule costs — measured on
+ * a 3,288-file corpus, a rule that visits `CallExpression` and never reports
+ * costs the same as one that does real work — so answering `false` early is
+ * the one optimisation that matters. oxlint documents the return value as
+ * `BeforeHook = () => boolean | void`; verified on oxlint 1.75.0 and 1.83.0 and
+ * on bun lint.
  */
 export type RuleVisitors = Record<string, unknown> & {
-  before?: () => void;
+  before?: () => boolean | void;
   after?: () => void;
 };
 
@@ -95,7 +107,8 @@ export const defineOxlintRule = (rule: {
     // the start of each file. `after` maps onto `Program:exit`.
     create(context) {
       const visitors = createChecks(context);
-      visitors.before?.();
+      // Same contract as oxlint: `false` means no visitor and no `after`.
+      if (visitors.before?.() === false) return {};
 
       const { before: _before, after, ...rest } = visitors;
       if (!after) return rest;
@@ -120,6 +133,54 @@ export const currentFilename = (context: RuleContext): string => {
   if (typeof context.getFilename === "function") return context.getFilename();
   return context.filename ?? "";
 };
+
+/**
+ * The whole file's source text, for `before()` to decide whether a rule has
+ * anything to do. `undefined` when the host exposes no source code object, in
+ * which case callers must assume the rule applies.
+ */
+export const fileText = (context: RuleContext): string | undefined => {
+  const sourceCode = context.sourceCode ?? context.getSourceCode?.();
+  if (!sourceCode) return undefined;
+  if (typeof sourceCode.text === "string") return sourceCode.text;
+  return sourceCode.getText?.();
+};
+
+/**
+ * Could any of these identifier names occur in the file?
+ *
+ * A name reaches the AST only by being spelled in the source, so a file that
+ * contains none of them cannot produce a node carrying one. The single
+ * exception is an identifier written with a unicode escape (`cre\u0061te` is
+ * the identifier `create`), which is why any `\u` in the file answers "maybe".
+ * The check is deliberately one-sided: it never says "no" for a file the rule
+ * would have reported in, and a "maybe" only costs the walk the rule did before.
+ */
+export const mayMention = (
+  text: string | undefined,
+  names: Iterable<string>,
+): boolean => {
+  if (text === undefined) return true;
+  for (const name of names) {
+    if (text.includes(name)) return true;
+  }
+  return text.includes(String.raw`\u`);
+};
+
+/**
+ * Regex source for one whitespace character or one comment. A line comment
+ * stops at every ECMAScript line terminator, not just a line feed, so a file
+ * with carriage-return endings cannot have its next line swallowed into a
+ * comment and wrongly ruled out.
+ */
+export const TRIVIUM: string = String.raw`\s|/\*[\s\S]*?\*/|//[^\n\r\u2028\u2029]*`;
+
+/**
+ * Regex source for what may sit between two adjacent tokens: whitespace and
+ * comments, any number of them. For `before()` patterns that need "this token,
+ * then that one" rather than "this text somewhere".
+ */
+export const TRIVIA: string = String.raw`(?:${TRIVIUM})*`;
 
 /**
  * Optional chaining (`api?.things.useQuery()`, `vi.mock?.("x")`) wraps the

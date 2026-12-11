@@ -346,8 +346,8 @@ and `jsPlugins` at the top level, so there is nothing to forget.
 
 ```ts
 // oxlint.config.mts
-import reactNative from "magic-oxlint-config/react-native";
 import { extendConfig } from "magic-oxlint-config";
+import reactNative from "magic-oxlint-config/react-native";
 
 export default extendConfig(reactNative, {
   rules: {
@@ -417,7 +417,7 @@ export default extendConfig(base, {
 });
 ```
 
-`fixtures/adversarial/override` runs both shapes on every `pnpm run check`, so
+`fixtures/adversarial/override` runs both shapes on every `bun run check`, so
 this stays true or the build says so.
 
 ### vitest repos
@@ -853,6 +853,30 @@ This repo is public, so private repos can call the workflow. It also calls
 `ci.yml` on itself (`.github/workflows/self-ci.yml`), so a change that breaks
 the reusable workflow fails here before it reaches a consumer.
 
+This repo itself installs and runs with Bun, so `self-ci.yml` passes
+`package-manager: bun`. That input is opt-in and defaults to `pnpm`; leaving it
+out changes nothing. With `bun`, the setup action installs Bun through
+`oven-sh/setup-bun` instead of pnpm, caches Bun's install cache keyed on
+`bun.lock`, and every command input still on its pnpm default runs as the Bun
+one (`bun install --frozen-lockfile`, `bun run lint`, `bun run format`,
+`bun run typecheck`). Node is still set up. `bun-version` takes what setup-bun
+takes; empty reads the caller's `package.json`.
+
+```yaml
+jobs:
+  ci:
+    uses: GSTJ/magic/.github/workflows/ci.yml@v1
+    with:
+      package-manager: bun # default: pnpm
+      bun-version: "1.4.5" # default: packageManager, then engines.bun
+      test-command: bun test
+```
+
+Self-CI tracks `bun-version: canary` for now. `bun lint`, `bun fmt` and
+`bun check` only exist in canary builds, and setup-bun cannot pin one canary
+build: the only canary release tag is the moving `canary`. It becomes an exact
+version when a release ships them.
+
 For releases:
 
 ```yaml
@@ -904,9 +928,9 @@ The syntax is available on GitHub.com, and self-hosted runners need version
 2.336.0 or newer for `$/` references.
 
 Releases happen in [`self-release.yml`](./self-release.yml) on
-every push to `main`: it runs the full check chain, publishes any package whose
-version is not on npm yet (through npm trusted publishing, so the packages'
-trusted publishers name this filename), cuts `vX.Y.Z` from the conventional
+every push to `main`: it runs the full check chain (`bun run check`), publishes
+any package whose version is not on npm yet (through npm trusted publishing, so
+the packages' trusted publishers name this filename), cuts `vX.Y.Z` from the conventional
 commits since the last tag, and moves `v1`.
 
 ### Required checks
@@ -1025,6 +1049,7 @@ steps:
       node-version: "22" # default: read .nvmrc
       cache: "true" # default: pnpm store cache, keyed on the lockfile
       install-command: pnpm install --frozen-lockfile
+      package-manager: pnpm # or bun: Bun + its install cache, keyed on bun.lock
       turbo-cache: auto # auto = on when there is a turbo.json
 ```
 
@@ -1525,7 +1550,7 @@ loop against versions that are already patched.
 
 Majors are denied by the final rule in `packageRules`, and it has to stay final.
 Renovate evaluates every rule and the last one that sets a key wins, so a rule
-appended after it takes majors back. `pnpm run validate-renovate` fails the
+appended after it takes majors back. `bun run validate-renovate` fails the
 build when the gate moves, is narrowed, or disappears.
 
 ---
@@ -1557,11 +1582,11 @@ The CLI resolves `@components` from `components.json` and installs
 The GitHub address reads `registry.json` and the source files straight from the
 repo. `public/r/registry.json` and `public/r/docs-landing.json` are the flat
 payloads built by shadcn, for the HTTPS address the Registry Directory will
-need. `pnpm run validate-registry` checks their metadata, file list, and
+need. `bun run validate-registry` checks their metadata, file list, and
 embedded source against `registry.json` and the four files above.
 
 Nothing here is a package, so nothing compiles it as a side effect of a build.
-`registry/tsconfig.json` extends `magic-tsconfig/nextjs` and `pnpm run
+`registry/tsconfig.json` extends `magic-tsconfig/nextjs` and `bun run
 typecheck` runs it, which is what stops these four files rotting between
 releases.
 
@@ -1656,7 +1681,7 @@ time. Seven repos ran this check during one upgrade round and concluded their
 whole preset had been dropped; three started re-declaring rule options by hand.
 The one field it reports accurately there is `ignorePatterns`, which really is
 empty. Verify by linting a file, not by reading the printed config,
-`fixtures/adversarial/extends` does exactly that on every `pnpm run check`.
+`fixtures/adversarial/extends` does exactly that on every `bun run check`.
 
 **An unknown rule name is fatal.** oxlint refuses to start:
 `x Rule 'jsx-no-leaked-render' not found in plugin 'react'`. Rules do get

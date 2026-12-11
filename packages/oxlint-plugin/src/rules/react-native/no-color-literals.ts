@@ -22,12 +22,16 @@ import { inspect } from "node:util";
 import {
   defineOxlintRule,
   type EslintRuleModule,
+  fileText,
   type RuleContext,
 } from "../../rule-api.ts";
 import {
   collectColorLiterals,
   isStyleAttribute,
   isStyleSheetDeclaration,
+  mayDeclareStyleSheet,
+  mayHaveColorKey,
+  mayHaveStyleAttribute,
   type Node,
   type StyleFinding,
   styleDeclarations,
@@ -58,6 +62,14 @@ export const noColorLiterals: EslintRuleModule = defineOxlintRule({
       before() {
         findings = [];
         objectNames = styleSheetObjectNames(context);
+        // A finding needs a key containing "color", inside a style attribute
+        // or a StyleSheet.create call. A file with neither half has none.
+        const text = fileText(context);
+        return (
+          mayHaveColorKey(text) &&
+          (mayHaveStyleAttribute(text) ||
+            mayDeclareStyleSheet(text, objectNames))
+        );
       },
 
       CallExpression(node: unknown) {

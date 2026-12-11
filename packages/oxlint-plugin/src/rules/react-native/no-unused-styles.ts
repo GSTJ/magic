@@ -32,13 +32,15 @@
 import {
   defineOxlintRule,
   type EslintRuleModule,
+  fileText,
   type RuleContext,
 } from "../../rule-api.ts";
 import { createComponentDetector } from "./components.ts";
 import {
   isStyleSheetDeclaration,
+  mayDeclareStyleSheet,
   type Node,
-  potentialStyleReference,
+  recordStyleReference,
   styleDeclarations,
   styleSheetName,
   styleSheetObjectNames,
@@ -62,7 +64,7 @@ export const noUnusedStyles: EslintRuleModule = defineOxlintRule({
   createChecks(context: RuleContext) {
     const components = createComponentDetector(context);
     let sheets = new Map<string, Node[]>();
-    let references = new Set<string>();
+    let references = new Map<string, Set<string>>();
     let objectNames = ["StyleSheet"];
 
     // Upstream folds component detection into the rule's own visitor map. The
@@ -72,12 +74,29 @@ export const noUnusedStyles: EslintRuleModule = defineOxlintRule({
       components.visit(node as Node);
     };
 
+    const reportUnused = (sheet: string, declared: Node[]): void => {
+      const used = references.get(sheet);
+      for (const property of declared) {
+        const entry = (property.key as Node | undefined)?.name;
+        if (!used?.has(entry as string)) {
+          context.report({
+            node: property,
+            messageId: MESSAGE_ID,
+            data: { sheet, entry: String(entry) },
+          });
+        }
+      }
+    };
+
     return {
       before() {
         sheets = new Map();
-        references = new Set();
+        references = new Map();
         objectNames = styleSheetObjectNames(context);
         components.reset();
+        // No sheet, nothing to report — and this rule otherwise visits every
+        // function, object literal, member expression and call in the file.
+        return mayDeclareStyleSheet(fileText(context), objectNames);
       },
 
       ClassDeclaration: detect,
@@ -90,8 +109,7 @@ export const noUnusedStyles: EslintRuleModule = defineOxlintRule({
       ObjectExpression: detect,
 
       MemberExpression(node: unknown) {
-        const reference = potentialStyleReference(node as Node);
-        if (reference) references.add(reference);
+        recordStyleReference(node as Node, references);
       },
 
       CallExpression(node: unknown) {
@@ -104,41 +122,14 @@ export const noUnusedStyles: EslintRuleModule = defineOxlintRule({
       },
 
       after() {
-        if (!components.found()) {
-          sheets = new Map();
-          references = new Set();
-          return;
-        }
-
-        for (const reference of references) {
-          const [sheet, entry] = reference.split(".");
-          const declared = sheets.get(sheet as string);
-          if (declared) {
-            sheets.set(
-              sheet as string,
-              declared.filter(
-                (property) =>
-                  (property.key as Node | undefined)?.name !== entry,
-              ),
-            );
-          }
-        }
-
-        for (const [sheet, unused] of sheets) {
-          for (const property of unused) {
-            context.report({
-              node: property,
-              messageId: MESSAGE_ID,
-              data: {
-                sheet,
-                entry: String((property.key as Node | undefined)?.name),
-              },
-            });
-          }
+        if (sheets.size > 0 && components.found()) {
+          // Sheet order, then declaration order within a sheet — the order
+          // upstream reports in.
+          for (const [sheet, declared] of sheets) reportUnused(sheet, declared);
         }
 
         sheets = new Map();
-        references = new Set();
+        references = new Map();
       },
     };
   },

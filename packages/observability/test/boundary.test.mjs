@@ -8,8 +8,7 @@
  * logic — which client gets called, with what context, and which fallback is
  * chosen — that this package owns. React owns the rest.
  */
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, expect, it } from "bun:test";
 
 import {
   ObservabilityBoundary,
@@ -56,8 +55,8 @@ describe("reportBoundaryError", () => {
     );
 
     const [[error, context]] = captured;
-    assert.equal(error.message, "render failed");
-    assert.deepEqual(context, {
+    expect(error.message).toBe("render failed");
+    expect(context).toStrictEqual({
       screen: "checkout",
       source: "error-boundary",
       componentStack: "\n    at Checkout",
@@ -68,26 +67,26 @@ describe("reportBoundaryError", () => {
     const { captured, client } = recordingClient();
     reportBoundaryError(client, new Error("x"), undefined, undefined);
     const [[, context]] = captured;
-    assert.equal(context.componentStack, null);
+    expect(context.componentStack).toBe(null);
   });
 
   it("reports nothing through a no-op client, and does not throw", () => {
-    assert.doesNotThrow(() =>
+    expect(() =>
       reportBoundaryError(
         createNoopClient("missing-key"),
         new Error("x"),
         { componentStack: "" },
         {},
       ),
-    );
+    ).not.toThrow();
   });
 });
 
 describe("ObservabilityBoundary", () => {
   it("normalises a thrown string into state", () => {
     const next = ObservabilityBoundary.getDerivedStateFromError("nope");
-    assert.ok(next.error instanceof Error);
-    assert.equal(next.error.name, "NonError");
+    expect(next.error instanceof Error).toBeTruthy();
+    expect(next.error.name).toBe("NonError");
   });
 
   it("renders children while there is no error", () => {
@@ -95,7 +94,7 @@ describe("ObservabilityBoundary", () => {
       client: createNoopClient("missing-key"),
       children: "kids",
     });
-    assert.equal(boundary.render(), "kids");
+    expect(boundary.render()).toBe("kids");
   });
 
   it("reports through componentDidCatch and then calls onError", () => {
@@ -111,11 +110,11 @@ describe("ObservabilityBoundary", () => {
       componentStack: "\n    at Home",
     });
 
-    assert.equal(captured.length, 1);
+    expect(captured.length).toBe(1);
     const [[, context]] = captured;
-    assert.equal(context.screen, "home");
-    assert.deepEqual(seen, ["render failed"]);
-    assert.equal(boundary.state.componentStack, "\n    at Home");
+    expect(context.screen).toBe("home");
+    expect(seen).toStrictEqual(["render failed"]);
+    expect(boundary.state.componentStack).toBe("\n    at Home");
   });
 
   it("renders a fallback component with error, stack and reset", () => {
@@ -129,9 +128,9 @@ describe("ObservabilityBoundary", () => {
     };
 
     const element = boundary.render();
-    assert.equal(element.props.error.message, "render failed");
-    assert.equal(element.props.componentStack, "\n    at Home");
-    assert.equal(typeof element.props.reset, "function");
+    expect(element.props.error.message).toBe("render failed");
+    expect(element.props.componentStack).toBe("\n    at Home");
+    expect(typeof element.props.reset).toBe("function");
   });
 
   it("renders a fallback node as-is", () => {
@@ -140,13 +139,13 @@ describe("ObservabilityBoundary", () => {
       fallback: "sorry",
     });
     boundary.state = { error: new Error("x"), componentStack: null };
-    assert.equal(boundary.render(), "sorry");
+    expect(boundary.render()).toBe("sorry");
   });
 
   it("renders nothing when no fallback was given", () => {
     const boundary = mount({ client: createNoopClient("missing-key") });
     boundary.state = { error: new Error("x"), componentStack: null };
-    assert.equal(boundary.render(), null);
+    expect(boundary.render()).toBe(null);
   });
 
   it("clears the error when resetKeys change, and not otherwise", () => {
@@ -157,16 +156,16 @@ describe("ObservabilityBoundary", () => {
     boundary.state = { error: new Error("x"), componentStack: null };
 
     boundary.componentDidUpdate({ resetKeys: ["/checkout"] });
-    assert.notEqual(boundary.state.error, null);
+    expect(boundary.state.error).not.toBe(null);
 
     boundary.componentDidUpdate({ resetKeys: ["/cart"] });
-    assert.equal(boundary.state.error, null);
+    expect(boundary.state.error).toBe(null);
   });
 
   it("reset() clears the error by hand", () => {
     const boundary = mount({ client: createNoopClient("missing-key") });
     boundary.state = { error: new Error("x"), componentStack: "s" };
     boundary.reset();
-    assert.deepEqual(boundary.state, { error: null, componentStack: null });
+    expect(boundary.state).toStrictEqual({ error: null, componentStack: null });
   });
 });

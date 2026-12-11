@@ -13,25 +13,38 @@
     "type": "git",
     "url": "git+https://github.com/GSTJ/magic.git"
   },
+  "workspaces": {
+    "packages": [
+      "packages/*",
+      "apps/*",
+      "fixtures/*"
+    ],
+    "catalog": {
+      "fumadocs-core": "16.14.0",
+      "fumadocs-ui": "npm:@fumadocs/base-ui@16.14.0"
+    }
+  },
   "scripts": {
-    "build": "turbo run build",
-    "lint": "oxlint --disable-nested-config --report-unused-disable-directives",
-    "lint:fix": "oxlint --disable-nested-config --report-unused-disable-directives --fix",
-    "format": "oxfmt --check .",
-    "format:fix": "oxfmt .",
-    "typecheck": "turbo run typecheck && pnpm run typecheck:registry",
-    "typecheck:registry": "tsc -p registry/tsconfig.json",
-    "test": "turbo run test",
-    "check": "pnpm run build && pnpm run validate-rules && pnpm run validate-observability && pnpm run validate-workflows && pnpm run validate-registry && pnpm run validate-renovate && pnpm run validate-readmes && pnpm run lint && pnpm run format && pnpm run typecheck && pnpm run test && pnpm run test:scripts && pnpm run smoke && pnpm run adversarial",
-    "smoke": "node scripts/smoke.mjs",
-    "adversarial": "node fixtures/adversarial/run.mjs",
-    "test:scripts": "node --test scripts/*.test.mjs",
-    "validate-observability": "node scripts/validate-observability.mjs",
-    "validate-readmes": "node scripts/validate-readmes.mjs",
-    "validate-registry": "node scripts/validate-registry.mjs",
-    "validate-renovate": "node scripts/validate-renovate.mjs",
-    "validate-rules": "node scripts/validate-rules.mjs",
-    "validate-workflows": "node scripts/validate-workflows.mjs"
+    "build": "bun run --filter '*' build",
+    "build:packages": "bun run --filter './packages/*' build",
+    "build:docs-site": "bun run --filter '@magic/docs-site' build",
+    "lint": "bun lint --no-script --disable-nested-config --report-unused-disable-directives",
+    "lint:fix": "bun lint --no-script --disable-nested-config --report-unused-disable-directives --fix",
+    "format": "bun fmt --no-script --check .",
+    "format:fix": "bun fmt --no-script .",
+    "typecheck": "bun run --parallel --filter \"*\" typecheck && bun check --no-script -p registry/tsconfig.json",
+    "typecheck:registry": "bun check --no-script -p registry/tsconfig.json",
+    "test": "bun test --parallel ./packages",
+    "test:scripts": "bun test ./scripts",
+    "check": "bun run build:packages && bun run --parallel validate-rules validate-observability validate-workflows validate-registry validate-renovate validate-readmes lint format typecheck test test:scripts smoke build:docs-site && bun run adversarial",
+    "smoke": "bun scripts/smoke.mjs",
+    "adversarial": "bun fixtures/adversarial/run.mjs",
+    "validate-observability": "bun scripts/validate-observability.mjs",
+    "validate-readmes": "bun scripts/validate-readmes.mjs",
+    "validate-registry": "bun scripts/validate-registry.mjs",
+    "validate-renovate": "bun scripts/validate-renovate.mjs",
+    "validate-rules": "bun scripts/validate-rules.mjs",
+    "validate-workflows": "bun scripts/validate-workflows.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.1.1",
@@ -45,11 +58,28 @@
     "oxlint": "1.83.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "turbo": "^2.10.7",
     "typescript": "^7.0.2"
   },
+  "overrides": {
+    "brace-expansion": "5.0.12",
+    "cross-spawn": "7.1.2",
+    "dompurify": "3.5.0",
+    "fast-uri": "3.1.9",
+    "js-yaml": "4.3.2",
+    "minimatch": "11.0.10",
+    "postcss-selector-parser": "7.1.6",
+    "source-map-js": "1.2.2",
+    "terser@5": "5.51.3",
+    "tinypool": "2.2.0",
+    "ws@8": "8.23.0",
+    "zod": "4.6.6"
+  },
   "engines": {
+    "bun": ">=1.5.0-canary.1",
     "node": ">=22"
   },
-  "packageManager": "pnpm@11.17.0"
+  "packageManager": "bun@1.5.0",
+  "trustedDependencies": [
+    "esbuild"
+  ]
 }

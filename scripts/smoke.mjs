@@ -8,18 +8,15 @@
  * end-to-end.
  */
 import { execFileSync } from "node:child_process";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-
-const require_ = createRequire(import.meta.url);
+import { join } from "node:path";
 
 const repoRoot = join(import.meta.dirname, "..");
 const fixtureDir = join(repoRoot, "fixtures", "smoke");
-const oxlintBin = join(
-  dirname(require_.resolve("oxlint/package.json", { paths: [repoRoot] })),
-  "bin",
-  "oxlint",
-);
+
+// `bun lint` is the linter this repo runs. It reads the fixture's
+// `oxlint.config.mts` natively, JS plugins included, and emits oxlint's JSON
+// shape. Reuse the running binary when this script is itself run by bun.
+const bunBin = process.versions.bun ? process.execPath : "bun";
 
 /** Rule ids the fixture must trip, and why each one is in here. */
 const EXPECTED = [
@@ -37,10 +34,13 @@ const EXPECTED = [
 
 const run = () => {
   try {
-    return execFileSync(oxlintBin, ["--format", "json", "src"], {
-      cwd: fixtureDir,
-      encoding: "utf8",
-    });
+    // `--no-script` forces the built-in even if the fixture ever grows a
+    // `lint` script of its own.
+    return execFileSync(
+      bunBin,
+      ["lint", "--no-script", "--format", "json", "src"],
+      { cwd: fixtureDir, encoding: "utf8" },
+    );
   } catch (error) {
     // Non-zero exit is the expected outcome; the payload is still on stdout.
     if (error.stdout) return error.stdout;
@@ -52,7 +52,7 @@ const { diagnostics = [] } = JSON.parse(run());
 const seen = new Set(diagnostics.map((diagnostic) => diagnostic.code));
 
 process.stdout.write(
-  `smoke: oxlint reported ${diagnostics.length} diagnostics\n\n`,
+  `smoke: bun lint reported ${diagnostics.length} diagnostics\n\n`,
 );
 for (const diagnostic of diagnostics) {
   const line = diagnostic.labels?.[0]?.span?.line ?? "?";

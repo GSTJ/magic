@@ -1,7 +1,6 @@
-import assert from "node:assert/strict";
+import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, it } from "node:test";
 
 const packageRoot = join(import.meta.dirname, "..");
 
@@ -20,7 +19,7 @@ const site = core.defineMagicDocs({
 
 describe("site contract", () => {
   it("normalizes canonical URLs and resolves defaults", () => {
-    assert.deepEqual(site, {
+    expect(site).toStrictEqual({
       name: "React Native Magic Modal",
       description: "A declarative modal library for React Native.",
       siteUrl: "https://gstj.github.io/react-native-magic-modal",
@@ -29,76 +28,64 @@ describe("site contract", () => {
       docsPath: "/",
       defaultBranch: "main",
     });
-    assert.ok(Object.isFrozen(site));
+    expect(Object.isFrozen(site)).toBeTruthy();
   });
 
   it("fails early on links that would produce a broken deployment", () => {
-    assert.throws(
-      () =>
-        core.defineMagicDocs({
-          name: "Package",
-          description: "Description",
-          siteUrl: "/relative",
-          repository: "https://github.com/GSTJ/package",
-        }),
-      /absolute HTTP/,
-    );
-    assert.throws(
-      () =>
-        core.defineMagicDocs({
-          name: "Package",
-          description: "Description",
-          siteUrl: "https://example.com",
-          repository: "https://gitlab.com/GSTJ/package",
-        }),
-      /canonical github/,
-    );
-    assert.throws(
-      () =>
-        core.defineMagicDocs({
-          name: "Package",
-          description: "Description",
-          siteUrl: "https://example.com",
-          repository: "https://github.com/GSTJ/package",
-          docsPath: "docs",
-        }),
-      /must start with/,
-    );
+    expect(() =>
+      core.defineMagicDocs({
+        name: "Package",
+        description: "Description",
+        siteUrl: "/relative",
+        repository: "https://github.com/GSTJ/package",
+      }),
+    ).toThrow(/absolute HTTP/);
+    expect(() =>
+      core.defineMagicDocs({
+        name: "Package",
+        description: "Description",
+        siteUrl: "https://example.com",
+        repository: "https://gitlab.com/GSTJ/package",
+      }),
+    ).toThrow(/canonical github/);
+    expect(() =>
+      core.defineMagicDocs({
+        name: "Package",
+        description: "Description",
+        siteUrl: "https://example.com",
+        repository: "https://github.com/GSTJ/package",
+        docsPath: "docs",
+      }),
+    ).toThrow(/must start with/);
   });
 });
 
 describe("public paths", () => {
   it("configures Next static export with basePath but no assetPrefix", () => {
-    assert.deepEqual(core.createMagicDocsStaticExport(site), {
+    expect(core.createMagicDocsStaticExport(site)).toStrictEqual({
       output: "export",
       trailingSlash: true,
       images: { unoptimized: true },
       basePath: "/react-native-magic-modal",
     });
-    assert.equal(
-      "assetPrefix" in core.createMagicDocsStaticExport(site),
-      false,
-    );
+    expect("assetPrefix" in core.createMagicDocsStaticExport(site)).toBe(false);
   });
 
   it("prefixes fetch, Markdown, LLM, and canonical URLs exactly once", () => {
     const paths = core.createMagicDocsPublicPaths(site);
 
-    assert.equal(paths.basePath, "/react-native-magic-modal");
-    assert.equal(paths.searchApi, "/react-native-magic-modal/api/search");
-    assert.equal(paths.llms, "/react-native-magic-modal/llms.txt");
-    assert.equal(paths.llmsFull, "/react-native-magic-modal/llms-full.txt");
-    assert.equal(
-      paths.markdown("/types/ModalProps"),
+    expect(paths.basePath).toBe("/react-native-magic-modal");
+    expect(paths.searchApi).toBe("/react-native-magic-modal/api/search");
+    expect(paths.llms).toBe("/react-native-magic-modal/llms.txt");
+    expect(paths.llmsFull).toBe("/react-native-magic-modal/llms-full.txt");
+    expect(paths.markdown("/types/ModalProps")).toBe(
       "/react-native-magic-modal/types/ModalProps.md",
     );
-    assert.equal(
+    expect(
       paths.path("/react-native-magic-modal/api/search"),
-      "/react-native-magic-modal/api/search",
       "prefixing must be idempotent",
-    );
-    assert.equal(
-      paths.url("/types/ModalProps"),
+    ).toBe("/react-native-magic-modal/api/search");
+    expect(paths.url("/types/ModalProps")).toBe(
       "https://gstj.github.io/react-native-magic-modal/types/ModalProps",
     );
   });
@@ -111,10 +98,10 @@ describe("public paths", () => {
       repository: "https://github.com/GSTJ/package",
     });
 
-    assert.equal(core.magicDocsBasePath(custom), "");
-    assert.equal(core.magicDocsPath(custom, "/api/search"), "/api/search");
-    assert.equal(core.magicDocsUrl(custom, "/"), "https://docs.example.com");
-    assert.equal(core.createMagicDocsStaticExport(custom).basePath, undefined);
+    expect(core.magicDocsBasePath(custom)).toBe("");
+    expect(core.magicDocsPath(custom, "/api/search")).toBe("/api/search");
+    expect(core.magicDocsUrl(custom, "/")).toBe("https://docs.example.com");
+    expect(core.createMagicDocsStaticExport(custom).basePath).toBe(undefined);
   });
 });
 
@@ -122,19 +109,17 @@ describe("metadata and repository links", () => {
   it("uses explicit canonical and Open Graph URLs", () => {
     const metadata = core.createMagicDocsMetadata(site);
 
-    assert.equal(metadata.metadataBase.href, "https://gstj.github.io/");
-    assert.equal(metadata.alternates.canonical, site.siteUrl);
-    assert.equal(metadata.openGraph.url, site.siteUrl);
-    assert.equal(metadata.twitter.card, "summary_large_image");
+    expect(metadata.metadataBase.href).toBe("https://gstj.github.io/");
+    expect(metadata.alternates.canonical).toBe(site.siteUrl);
+    expect(metadata.openGraph.url).toBe(site.siteUrl);
+    expect(metadata.twitter.card).toBe("summary_large_image");
   });
 
   it("builds encoded source and npm links", () => {
-    assert.equal(
-      core.repositoryFileUrl(site, "content/docs/get started.mdx"),
+    expect(core.repositoryFileUrl(site, "content/docs/get started.mdx")).toBe(
       "https://github.com/GSTJ/react-native-magic-modal/blob/main/content/docs/get%20started.mdx",
     );
-    assert.equal(
-      core.npmPackageUrl(site),
+    expect(core.npmPackageUrl(site)).toBe(
       "https://www.npmjs.com/package/react-native-magic-modal",
     );
   });
@@ -144,26 +129,26 @@ describe("Fumadocs presets", () => {
   it("keeps discoverability controls on by default", () => {
     const layout = fumadocs.createMagicDocsLayout(site);
 
-    assert.equal(layout.githubUrl, site.repository);
-    assert.deepEqual(layout.nav, {
+    expect(layout.githubUrl).toBe(site.repository);
+    expect(layout.nav).toStrictEqual({
       title: site.name,
       url: "/",
       transparentMode: "top",
     });
-    assert.deepEqual(layout.themeSwitch, { enabled: true });
-    assert.deepEqual(layout.searchToggle, { enabled: true });
-    assert.equal(layout.links[0].text, "npm");
-    assert.equal(layout.links[0].type, "button");
+    expect(layout.themeSwitch).toStrictEqual({ enabled: true });
+    expect(layout.searchToggle).toStrictEqual({ enabled: true });
+    expect(layout.links[0].text).toBe("npm");
+    expect(layout.links[0].type).toBe("button");
   });
 
   it("ships one CSS entry with upstream preset and GSTJ tokens", () => {
     const css = readFileSync(join(packageRoot, "theme.css"), "utf8");
 
-    assert.match(css, /@import "fumadocs-ui\/css\/neutral\.css"/);
-    assert.match(css, /@import "fumadocs-ui\/css\/preset\.css"/);
-    assert.match(css, /--color-fd-primary:/);
-    assert.match(css, /#nd-sidebar/);
-    assert.match(css, /prefers-reduced-motion/);
+    expect(css).toMatch(/@import "fumadocs-ui\/css\/neutral\.css"/);
+    expect(css).toMatch(/@import "fumadocs-ui\/css\/preset\.css"/);
+    expect(css).toMatch(/--color-fd-primary:/);
+    expect(css).toMatch(/#nd-sidebar/);
+    expect(css).toMatch(/prefers-reduced-motion/);
   });
 
   it("adds the rich components and build-time TypeScript plugin", () => {
@@ -171,14 +156,10 @@ describe("Fumadocs presets", () => {
     const typePreset = typescript.createMagicDocsTypeScript();
 
     for (const name of ["Accordion", "Files", "Steps", "Tabs", "TypeTable"]) {
-      assert.equal(
-        typeof components[name],
-        "function",
-        `${name} MDX component`,
-      );
+      expect(typeof components[name], `${name} MDX component`).toBe("function");
     }
-    assert.equal(typeof typePreset.generator.generateTypeTable, "function");
-    assert.equal(typeof typePreset.remarkPlugin[0], "function");
-    assert.equal(typePreset.remarkPlugin[1].generator, typePreset.generator);
+    expect(typeof typePreset.generator.generateTypeTable).toBe("function");
+    expect(typeof typePreset.remarkPlugin[0]).toBe("function");
+    expect(typePreset.remarkPlugin[1].generator).toBe(typePreset.generator);
   });
 });

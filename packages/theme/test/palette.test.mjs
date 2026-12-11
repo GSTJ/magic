@@ -1,7 +1,6 @@
-import assert from "node:assert/strict";
+import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, it } from "node:test";
 
 import { toWarp } from "../lib/formats.mjs";
 import { project } from "../lib/project.mjs";
@@ -17,12 +16,12 @@ const theme = JSON.parse(
 describe("magic-theme", () => {
   it("projects Magic Theme from the vscode theme", () => {
     const p = project(theme);
-    assert.equal(p.name, "Magic Theme");
-    assert.equal(p.slug, "magic-theme");
-    assert.equal(p.ansi.length, 16);
+    expect(p.name).toBe("Magic Theme");
+    expect(p.slug).toBe("magic-theme");
+    expect(p.ansi.length).toBe(16);
   });
 
   it("renders warp with the theme name", () => {
-    assert.match(toWarp(theme), /^name: Magic Theme/m);
+    expect(toWarp(theme)).toMatch(/^name: Magic Theme/m);
   });
 });

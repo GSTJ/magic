@@ -2,9 +2,10 @@ node_modules/
 dist/
 build/
 coverage/
+# Left over in checkouts that predate the move off turbo.
 .turbo/
 *.tsbuildinfo
-# `pnpm pack` / `npm pack` output, left behind by publish dry-runs.
+# `bun pm pack` / `npm pack` output, left behind by publish dry-runs.
 *.tgz
 # Regenerated from format/inputs/*.txt on every adversarial run.
 fixtures/adversarial/format/work/

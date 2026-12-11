@@ -1,70 +1,142 @@
-import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { describe, it } from "node:test";
+import { basename, dirname, join } from "node:path";
 
 const require_ = createRequire(import.meta.url);
 
 const packageRoot = join(import.meta.dirname, "..");
-const oxlintBin = join(
-  dirname(require_.resolve("oxlint/package.json", { paths: [packageRoot] })),
-  "bin",
-  "oxlint",
-);
 
 const VARIANTS = ["base", "react", "react-native", "next", "expo"];
 
 /**
- * Run oxlint with a variant's shipped JSON. oxlint validates the whole config
- * before it lints, and an unknown rule or plugin name is a hard error — so a
- * clean run here means the config is structurally valid, not merely parseable.
+ * The linter this repo runs. `bun lint` reads oxlint configs natively, takes
+ * the same `-c` / `--format json` flags and emits the same JSON report, and
+ * it starts several times faster, so every behavioural test below goes
+ * through it.
  */
-const lintWith = (configPath, source, fileName = "a.tsx") => {
-  const dir = mkdtempSync(join(tmpdir(), "magic-oxlint-config-"));
-  try {
-    mkdirSync(join(dir, "src"));
-    writeFileSync(join(dir, "src", fileName), source);
+const bunLint = [process.execPath, "lint", "--no-script"];
 
-    try {
-      const stdout = execFileSync(
-        oxlintBin,
-        ["-c", configPath, "--format", "json", "src"],
-        {
-          cwd: dir,
-          encoding: "utf8",
-        },
-      );
-      return JSON.parse(stdout);
-    } catch (error) {
-      if (!error.stdout) throw error;
-      return JSON.parse(error.stdout);
-    }
+/**
+ * The linter these configs are published for. Only the compatibility test at
+ * the bottom of this file spawns it.
+ */
+const oxlint = () => [
+  join(
+    dirname(require_.resolve("oxlint/package.json", { paths: [packageRoot] })),
+    "bin",
+    "oxlint",
+  ),
+];
+
+/**
+ * How many child processes this file keeps alive at once. Tests are
+ * concurrent, so without a cap all twenty in-flight tests spawn together, and
+ * under `bun test --parallel` every worker does that at the same moment.
+ * Measured on a 10-core machine: past roughly 48 live children the spawns
+ * stall long enough to hit the 5s test timeout, while 6 per file costs nothing
+ * against 20 when the file runs alone.
+ */
+const MAX_LIVE_CHILDREN = 6;
+let liveChildren = 0;
+const waitingForSlot = [];
+
+/** Run `task` once one of the child-process slots is free. */
+const withChildSlot = async (task) => {
+  if (liveChildren < MAX_LIVE_CHILDREN) {
+    liveChildren += 1;
+  } else {
+    // The finishing task hands its slot straight over, so the count stays put.
+    await new Promise((resolve) => {
+      waitingForSlot.push(resolve);
+    });
+  }
+  try {
+    return await task();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    const next = waitingForSlot.shift();
+    if (next) {
+      next();
+    } else {
+      liveChildren -= 1;
+    }
   }
 };
 
-describe("shipped JSON variants", () => {
+/** Spawn `command` in `cwd` and collect what it printed. Never throws on exit code. */
+const spawnAndCollect = (command, cwd) =>
+  withChildSlot(async () => {
+    const child = Bun.spawn(command, {
+      cwd,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    return { stdout, stderr, exitCode };
+  });
+
+/**
+ * Lint a set of files with a variant's shipped JSON and return the JSON
+ * report. Both linters validate the whole config before they lint, and an
+ * unknown rule or plugin name is a hard error with no JSON on stdout, so a
+ * report coming back at all means the config is structurally valid, not
+ * merely parseable.
+ *
+ * @param {string[]} linter
+ * @param {string} configPath
+ * @param {Record<string, string>} files file name inside `src/` to source
+ */
+const lintFilesUsing = async (linter, configPath, files) => {
+  const dir = await mkdtemp(join(tmpdir(), "magic-oxlint-config-"));
+  try {
+    await mkdir(join(dir, "src"));
+    await Promise.all(
+      Object.entries(files).map(([fileName, source]) =>
+        writeFile(join(dir, "src", fileName), source),
+      ),
+    );
+
+    const { stdout, stderr, exitCode } = await spawnAndCollect(
+      [...linter, "-c", configPath, "--format", "json", "src"],
+      dir,
+    );
+
+    // A non-zero exit is normal whenever anything is reported; the report is
+    // still on stdout. No stdout means the run itself failed.
+    if (!stdout) {
+      throw new Error(
+        `${linter.join(" ")} exited ${exitCode} without a JSON report:\n${stderr}`,
+      );
+    }
+    return JSON.parse(stdout);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+};
+
+/** Lint one file with `bun lint`. */
+const lintWith = (configPath, source, fileName = "a.tsx") =>
+  lintFilesUsing(bunLint, configPath, { [fileName]: source });
+
+describe.concurrent("shipped JSON variants", () => {
   for (const variant of VARIANTS) {
-    it(`${variant}.json is accepted by oxlint`, () => {
-      const result = lintWith(
+    it(`${variant}.json is accepted by the linter`, async () => {
+      const result = await lintWith(
         join(packageRoot, `${variant}.json`),
         "export const value = 1;\n",
       );
 
       // A config error surfaces as a non-JSON parse failure or an empty run;
-      // reaching here with a diagnostics array means oxlint validated it.
-      assert.ok(Array.isArray(result.diagnostics));
-      assert.equal(result.diagnostics.length, 0);
+      // reaching here with a diagnostics array means the linter validated it.
+      expect(Array.isArray(result.diagnostics)).toBe(true);
+      expect(result.diagnostics.length).toBe(0);
     });
   }
 
@@ -85,39 +157,37 @@ describe("shipped JSON variants", () => {
       const { $schema, jsPlugins: _jsonPlugins, ...jsonRest } = json;
       const { jsPlugins: _jsPlugins, ...jsRest } = module.default;
 
-      assert.ok($schema, `${variant}.json is missing $schema`);
-      assert.deepEqual(
+      expect($schema, `${variant}.json is missing $schema`).toBeTruthy();
+      expect(
         jsonRest,
-        jsRest,
-        `${variant}.json has drifted from dist/${variant}.js — run pnpm build`,
-      );
+        `${variant}.json has drifted from dist/${variant}.js — rebuild the package`,
+      ).toStrictEqual(jsRest);
     }
   });
 });
 
-describe("variant composition", () => {
+describe.concurrent("variant composition", () => {
   it("react inherits base rules", async () => {
     const base = await import(join(packageRoot, "dist", "base.js"));
     const react = await import(join(packageRoot, "dist", "react.js"));
 
-    assert.equal(
-      react.default.rules["no-console"],
+    expect(react.default.rules["no-console"]).toBe(
       base.default.rules["no-console"],
     );
-    assert.ok(react.default.rules["react/jsx-key"]);
-    assert.ok(react.default.plugins.includes("typescript"));
-    assert.ok(react.default.plugins.includes("react"));
+    expect(react.default.rules["react/jsx-key"]).toBeTruthy();
+    expect(react.default.plugins.includes("typescript")).toBe(true);
+    expect(react.default.plugins.includes("react")).toBe(true);
   });
 
   it("expo inherits the react-native ignore patterns", async () => {
     const expo = await import(join(packageRoot, "dist", "expo.js"));
 
-    assert.ok(expo.default.ignorePatterns.includes("**/ios/**"));
-    assert.ok(expo.default.ignorePatterns.includes("**/.expo/**"));
+    expect(expo.default.ignorePatterns.includes("**/ios/**")).toBe(true);
+    expect(expo.default.ignorePatterns.includes("**/.expo/**")).toBe(true);
   });
 
-  it("allows separate declarations while keeping safety rules enabled", () => {
-    const result = lintWith(
+  it("allows separate declarations while keeping safety rules enabled", async () => {
+    const result = await lintWith(
       join(packageRoot, "base.json"),
       [
         "const first = process.env.FIRST;",
@@ -127,21 +197,20 @@ describe("variant composition", () => {
       ].join("\n"),
     );
 
-    assert.equal(
+    expect(
       result.diagnostics.some(
         (diagnostic) => diagnostic.code === "eslint(one-var)",
       ),
-      false,
-    );
-    assert.ok(
+    ).toBe(false);
+    expect(
       result.diagnostics.some(
         (diagnostic) => diagnostic.code === "eslint(no-restricted-properties)",
       ),
       "expected no-restricted-properties to fire on process.env",
-    );
+    ).toBe(true);
   });
 
-  it("base bans namespace imports, react allows the ecosystem ones", () => {
+  it("base bans namespace imports, react allows the ecosystem ones", async () => {
     const source = [
       'import * as React from "react";',
       'import * as Dialog from "@radix-ui/react-dialog";',
@@ -150,24 +219,28 @@ describe("variant composition", () => {
       "export const value = [React, Dialog, utils];",
     ].join("\n");
 
-    const codes = (variant) =>
-      lintWith(join(packageRoot, `${variant}.json`), `${source}\n`)
-        .diagnostics.filter((d) => d.code === "import(no-namespace)")
+    const codes = async (variant) => {
+      const result = await lintWith(
+        join(packageRoot, `${variant}.json`),
+        `${source}\n`,
+      );
+      return result.diagnostics
+        .filter((d) => d.code === "import(no-namespace)")
         .map((d) => d.labels[0].span.line);
+    };
 
-    assert.deepEqual(
-      codes("base"),
-      [1, 2, 3],
-      "base should report every namespace import",
-    );
-    assert.deepEqual(
-      codes("react"),
-      [3],
+    const [base, react] = await Promise.all([codes("base"), codes("react")]);
+
+    expect(base, "base should report every namespace import").toStrictEqual([
+      1, 2, 3,
+    ]);
+    expect(
+      react,
       "react should ignore `react` and `@radix-ui/*` only",
-    );
+    ).toStrictEqual([3]);
   });
 
-  it("applies the jest recommended set in test files, identically in every variant", () => {
+  it("applies the jest recommended set in test files, identically in every variant", async () => {
     // Each line trips a `flat/recommended` rule that is *not* one of the rules
     // the preset used to name explicitly. They were all silently off in `base`.
     const source = [
@@ -201,12 +274,18 @@ describe("variant composition", () => {
       "jest(valid-describe-callback)",
     ];
 
-    for (const variant of VARIANTS) {
-      const result = lintWith(
-        join(packageRoot, `${variant}.json`),
-        `${source}\n`,
-        "a.test.tsx",
-      );
+    const results = await Promise.all(
+      VARIANTS.map((variant) =>
+        lintWith(
+          join(packageRoot, `${variant}.json`),
+          `${source}\n`,
+          "a.test.tsx",
+        ),
+      ),
+    );
+
+    for (const [index, variant] of VARIANTS.entries()) {
+      const result = results[index];
       const jestCodes = [
         ...new Set(
           result.diagnostics
@@ -215,11 +294,10 @@ describe("variant composition", () => {
         ),
       ].sort();
 
-      assert.deepEqual(
+      expect(
         jestCodes,
-        expected,
         `${variant}.json reported a different jest rule set`,
-      );
+      ).toStrictEqual(expected);
     }
   });
 
@@ -238,26 +316,23 @@ describe("variant composition", () => {
         (entry) => entry.files.length === 1 && entry.files[0] === "**",
       );
 
-      assert.equal(
+      expect(
         carriers.length,
-        1,
         `${variant}.json should carry exactly one env/globals override`,
-      );
-      assert.equal(
+      ).toBe(1);
+      expect(
         json.overrides.indexOf(carriers[0]),
-        0,
         `${variant}.json should carry it first, so nothing it sets outranks a later entry`,
-      );
-      assert.deepEqual(carriers[0].env, json.env, `${variant}.json env`);
-      assert.deepEqual(
+      ).toBe(0);
+      expect(carriers[0].env, `${variant}.json env`).toStrictEqual(json.env);
+      expect(
         carriers[0].globals ?? json.globals,
-        json.globals,
         `${variant}.json globals`,
-      );
-      assert.ok(
+      ).toStrictEqual(json.globals);
+      expect(
         !carriers[0].rules && !carriers[0].plugins,
         `${variant}.json's carrier must set nothing but env/globals`,
-      );
+      ).toBe(true);
     }
   });
 
@@ -268,26 +343,62 @@ describe("variant composition", () => {
     // still load-bearing: without it every `onClick={async () => …}` errors the
     // day a repo passes the flag, which is exactly the config change the
     // dormant design promises not to need.
-    assert.deepEqual(base.default.rules["typescript/no-misused-promises"], [
+    expect(base.default.rules["typescript/no-misused-promises"]).toStrictEqual([
       "error",
       { checksVoidReturn: { attributes: false } },
     ]);
   });
 
-  it("react catches leaked && JSX via the safe-jsx JS plugin", () => {
-    const result = lintWith(
+  it("react catches leaked && JSX via the safe-jsx JS plugin", async () => {
+    const result = await lintWith(
       join(packageRoot, "react.json"),
       "export const C = ({ n }: { n: number }) => <div>{n && <span />}</div>;\n",
     );
 
-    assert.ok(
+    expect(
       result.diagnostics.some(
         (d) => d.code === "safe-jsx(jsx-explicit-boolean)",
       ),
       "expected safe-jsx to fire on `n && <span/>`",
-    );
+    ).toBe(true);
   });
 });
+
+/**
+ * Lint the named files with a variant, in one run, and return the names
+ * filename-case fired on. The rule looks at nothing but each file's own
+ * name, so one run over the whole list says the same thing as one run per
+ * file and costs one process instead of thirty.
+ */
+const filenameCaseReports = async (variant, fileNames) => {
+  const result = await lintFilesUsing(
+    bunLint,
+    join(packageRoot, `${variant}.json`),
+    Object.fromEntries(
+      fileNames.map((fileName) => [fileName, "export default 1;\n"]),
+    ),
+  );
+  // A file the linter skipped would look exactly like a file it passed.
+  expect(result.number_of_files).toBe(fileNames.length);
+
+  const reported = new Set(
+    result.diagnostics
+      .filter((d) => d.code === "unicorn(filename-case)")
+      .map((d) => basename(d.filename)),
+  );
+  // Every diagnostic has to land on a file this call wrote, or the filter
+  // below would silently drop it.
+  for (const name of reported) {
+    expect(fileNames, `unexpected report on ${name}`).toContain(name);
+  }
+  return fileNames.filter((fileName) => reported.has(fileName));
+};
+
+/** Lint one named file with a variant and say whether filename-case fired. */
+const reportsFilenameCase = async (variant, fileName) => {
+  const reported = await filenameCaseReports(variant, [fileName]);
+  return reported.length === 1;
+};
 
 /**
  * Turning `unicorn/filename-case` on means every framework that derives
@@ -299,17 +410,7 @@ describe("variant composition", () => {
  * underscores — `+not-found.tsx` and `$ref.ts` pass on their own merits, while
  * `[userId].tsx` needs the bracket exemption.
  */
-describe("unicorn/filename-case exemptions", () => {
-  /** Lint one named file with a variant and say whether filename-case fired. */
-  const reportsFilenameCase = (variant, fileName) => {
-    const result = lintWith(
-      join(packageRoot, `${variant}.json`),
-      "export default 1;\n",
-      fileName,
-    );
-    return result.diagnostics.some((d) => d.code === "unicorn(filename-case)");
-  };
-
+describe.concurrent("unicorn/filename-case exemptions", () => {
   const NEVER_REPORTED = [
     // Next.js App Router reserved files — all already kebab-valid.
     "page.tsx",
@@ -349,42 +450,48 @@ describe("unicorn/filename-case exemptions", () => {
   ];
 
   for (const variant of VARIANTS) {
-    it(`${variant} leaves framework-reserved filenames alone`, () => {
-      const reported = NEVER_REPORTED.filter((name) =>
-        reportsFilenameCase(variant, name),
-      );
-      assert.deepEqual(
+    it(`${variant} leaves framework-reserved filenames alone`, async () => {
+      const reported = await filenameCaseReports(variant, NEVER_REPORTED);
+      expect(
         reported,
-        [],
         `${variant} would demand a rename of files whose names are a framework contract`,
-      );
+      ).toStrictEqual([]);
     });
 
-    it(`${variant} still reports ordinary PascalCase and camelCase files`, () => {
-      assert.equal(reportsFilenameCase(variant, "AlertBanner.tsx"), true);
-      assert.equal(reportsFilenameCase(variant, "formatDate.ts"), true);
-      assert.equal(reportsFilenameCase(variant, "Button.stories.tsx"), true);
+    it(`${variant} still reports ordinary PascalCase and camelCase files`, async () => {
+      const [alertBanner, formatDate, buttonStories] = await Promise.all([
+        reportsFilenameCase(variant, "AlertBanner.tsx"),
+        reportsFilenameCase(variant, "formatDate.ts"),
+        reportsFilenameCase(variant, "Button.stories.tsx"),
+      ]);
+      expect(alertBanner).toBe(true);
+      expect(formatDate).toBe(true);
+      expect(buttonStories).toBe(true);
     });
   }
 
-  it("exempts App.tsx in the React Native family and nowhere else", () => {
+  it("exempts App.tsx in the React Native family and nowhere else", async () => {
+    const reported = Object.fromEntries(
+      await Promise.all(
+        VARIANTS.map(async (variant) => [
+          variant,
+          await reportsFilenameCase(variant, "App.tsx"),
+        ]),
+      ),
+    );
+
     // Bare RN's `index.js` imports `./App`, and classic Expo points `main` at
     // `node_modules/expo/AppEntry.js` whose `import App from "../../App"` is
     // unreachable from any codemod. On APFS the rename looks fine locally and
     // breaks on the first Linux build.
     for (const variant of ["react-native", "expo"]) {
-      assert.equal(
-        reportsFilenameCase(variant, "App.tsx"),
-        false,
-        `${variant} should exempt App.tsx`,
-      );
+      expect(reported[variant], `${variant} should exempt App.tsx`).toBe(false);
     }
     for (const variant of ["base", "react", "next"]) {
-      assert.equal(
-        reportsFilenameCase(variant, "App.tsx"),
-        true,
+      expect(
+        reported[variant],
         `${variant} has no React Native entry point to protect`,
-      );
+      ).toBe(true);
     }
   });
 
@@ -399,12 +506,76 @@ describe("unicorn/filename-case exemptions", () => {
         readFileSync(join(packageRoot, `${variant}.json`), "utf8"),
       );
       const last = overrides.at(-1);
-      assert.deepEqual(
+      expect(
         last.files,
-        ["**/__mocks__/**"],
         `${variant}.json does not end with the __mocks__ override`,
+      ).toStrictEqual(["**/__mocks__/**"]);
+      expect(last.rules["unicorn/filename-case"]).toBe("off");
+    }
+  });
+});
+
+/** One sortable `line:code` entry per diagnostic in a report. */
+const summarize = (result) =>
+  result.diagnostics
+    .map((d) => `${d.labels?.[0]?.span?.line ?? 0}:${d.code}`)
+    .sort();
+
+/**
+ * Everything above runs under `bun lint`. The JSON files are published as
+ * *oxlint* configs, so this runs the real oxlint binary from node_modules once
+ * per shipped variant, all five at the same time, over one source that trips
+ * built-in rules, an override and (in the React family) both JS plugins. A
+ * report coming back proves oxlint accepted every rule and plugin name in the
+ * file; the comparison proves `bun lint` reads the same config the same way,
+ * which is what lets the rest of this file trust it.
+ */
+describe("oxlint compatibility", () => {
+  const source = [
+    'import * as React from "react";',
+    'import * as utils from "./utils";',
+    "",
+    "const first = process.env.FIRST;",
+    "",
+    "export const C = ({ n }: { n: number }) => (",
+    '  <div className={"p-2 " + first}>{n && <span />}</div>',
+    ");",
+    "export const value = [React, utils];",
+    "",
+  ].join("\n");
+
+  it("every shipped JSON loads under the real oxlint binary, and bun lint agrees with it", async () => {
+    const runs = await Promise.all(
+      VARIANTS.map(async (variant) => {
+        const configPath = join(packageRoot, `${variant}.json`);
+        const [fromOxlint, fromBun] = await Promise.all([
+          lintFilesUsing(oxlint(), configPath, { "a.tsx": source }),
+          lintFilesUsing(bunLint, configPath, { "a.tsx": source }),
+        ]);
+        return { variant, fromOxlint, fromBun };
+      }),
+    );
+
+    for (const { variant, fromOxlint, fromBun } of runs) {
+      expect(
+        Array.isArray(fromOxlint.diagnostics),
+        `oxlint rejected ${variant}.json`,
+      ).toBe(true);
+
+      const codes = fromOxlint.diagnostics.map((d) => d.code);
+      expect(codes, `${variant}.json under oxlint`).toContain(
+        "eslint(no-restricted-properties)",
       );
-      assert.equal(last.rules["unicorn/filename-case"], "off");
+      // The JS plugin only reports if oxlint resolved and loaded it.
+      expect(
+        codes.includes("safe-jsx(jsx-explicit-boolean)"),
+        `${variant}.json: safe-jsx under oxlint`,
+      ).toBe(variant !== "base");
+
+      expect(
+        summarize(fromBun),
+        `bun lint and oxlint disagree on ${variant}.json`,
+      ).toStrictEqual(summarize(fromOxlint));
     }
   });
 });

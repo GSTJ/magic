@@ -31,6 +31,9 @@ export default base;
 pnpm add -D oxfmt magic-oxfmt-config
 ```
 
+The config also works unchanged with Bun's built-in formatter: `bun fmt` reads the same
+`oxfmt.config.mts`. It only exists in Bun canary builds today.
+
 Pin `oxfmt` to an exact version in your own lockfile. A minor bump can change formatting output and
 reflow every file in the repo at once.
 
@@ -159,7 +162,7 @@ every `package.json`. Harmless, but expect the diff.
 ## Development
 
 ```sh
-pnpm build && pnpm test
+bun run build && bun run test
 ```
 
 Tests run the real oxfmt binary and assert on the formatted output, including the import order and

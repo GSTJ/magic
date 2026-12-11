@@ -73,6 +73,9 @@ export const noBarrelFile: EslintRuleModule = defineOxlintRule({
         active =
           barrelPatterns.some((pattern) => path.endsWith(pattern)) &&
           !allowed.some((pattern) => path.includes(pattern));
+        // `false` skips the file outright: the rule is about entry points, and
+        // almost no file is one.
+        return active;
       },
 
       ExportAllDeclaration(node: unknown) {

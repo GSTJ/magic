@@ -130,11 +130,11 @@ initWebAnalytics({
 ```tsx
 "use client";
 
-import { getWebClient } from "magic-observability/web";
 import {
   ObservabilityBoundary,
   ObservabilityProvider,
 } from "magic-observability/react";
+import { getWebClient } from "magic-observability/web";
 
 export const Providers = ({ children }: { children: React.ReactNode }) => (
   <ObservabilityProvider>
@@ -178,6 +178,7 @@ getServerClient().capture("order_failed", { distinctId: session.userId });
 "use client";
 
 import { useEffect } from "react";
+
 import { captureError } from "magic-observability/web";
 
 export default function Error({ error }: { error: Error }) {
@@ -225,8 +226,9 @@ react-native-localize`, plus `pod install`.
 **`src/services/observability.ts`** constructs once and exports the handle:
 
 ```ts
-import { initExpo } from "magic-observability/expo";
 import * as Updates from "expo-updates";
+
+import { initExpo } from "magic-observability/expo";
 
 export const observability = initExpo({
   environment: process.env.EXPO_PUBLIC_ENV ?? "development",
@@ -243,11 +245,12 @@ were uploaded for it.
 ```tsx
 import type { BoundaryFallbackProps } from "magic-observability/expo";
 
-import { PostHogProvider } from "posthog-react-native";
 import {
   ObservabilityBoundary,
   getExpoPostHog,
 } from "magic-observability/expo";
+import { PostHogProvider } from "posthog-react-native";
+
 import { observability } from "@/services/observability";
 
 export default function RootLayout() {
@@ -293,11 +296,11 @@ will see some things twice. That does not happen in production builds.
 ## Vite / React SPA
 
 ```tsx
-import { initWebAnalytics } from "magic-observability/web";
 import {
   ObservabilityBoundary,
   ObservabilityProvider,
 } from "magic-observability/react";
+import { initWebAnalytics } from "magic-observability/web";
 
 const client = initWebAnalytics({
   key: import.meta.env.VITE_POSTHOG_KEY,

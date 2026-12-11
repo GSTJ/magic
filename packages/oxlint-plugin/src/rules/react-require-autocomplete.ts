@@ -1,6 +1,8 @@
 import {
   defineOxlintRule,
   type EslintRuleModule,
+  fileText,
+  mayMention,
   type RuleContext,
 } from "../rule-api.ts";
 
@@ -103,6 +105,9 @@ export const reactRequireAutocomplete: EslintRuleModule = defineOxlintRule({
       before() {
         const options = (context.options?.[0] ?? {}) as Options;
         elements = new Set(["input", ...(options.inputComponents ?? [])]);
+        // JSX element names are spelled verbatim, so a file that names none of
+        // them has no element to check.
+        return mayMention(fileText(context), elements);
       },
 
       JSXOpeningElement(node: unknown) {

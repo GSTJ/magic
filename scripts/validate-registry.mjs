@@ -232,7 +232,7 @@ const publishedItemProblems = (item, published, repoRoot) => {
 
   if (!isDeepStrictEqual(published, expected)) {
     problems.push(
-      `${itemPath} is out of sync with registry.json or its source files; run "pnpm dlx shadcn@latest build registry.json --output public/r".`,
+      `${itemPath} is out of sync with registry.json or its source files; run "bunx shadcn@latest build registry.json --output public/r".`,
     );
   }
 
@@ -258,7 +258,7 @@ const publishedRegistryProblems = (registry, repoRoot) => {
   const outputRoot = join(repoRoot, "public", "r");
   if (!existsSync(outputRoot)) {
     return [
-      'public/r does not exist; run "pnpm dlx shadcn@latest build registry.json --output public/r".',
+      'public/r does not exist; run "bunx shadcn@latest build registry.json --output public/r".',
     ];
   }
 
@@ -288,7 +288,7 @@ const publishedRegistryProblems = (registry, repoRoot) => {
     problems.push(...result.problems);
     if (result.value && !isDeepStrictEqual(result.value, registry)) {
       problems.push(
-        'public/r/registry.json is out of sync with registry.json; run "pnpm dlx shadcn@latest build registry.json --output public/r".',
+        'public/r/registry.json is out of sync with registry.json; run "bunx shadcn@latest build registry.json --output public/r".',
       );
     }
   }

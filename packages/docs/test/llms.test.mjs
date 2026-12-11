@@ -1,6 +1,5 @@
-import assert from "node:assert/strict";
+import { describe, expect, it } from "bun:test";
 import { join } from "node:path";
-import { describe, it } from "node:test";
 
 const packageRoot = join(import.meta.dirname, "..");
 const { defineMagicDocs } = await import(join(packageRoot, "dist", "index.js"));
@@ -53,7 +52,7 @@ const placeholder = `\0${JSON.stringify({
 
 describe("agent-readable generated API reference", () => {
   it("preserves TypeTable as a build-time placeholder", () => {
-    assert.deepEqual(llms.magicDocsLlmMdxOptions, {
+    expect(llms.magicDocsLlmMdxOptions).toStrictEqual({
       mdxAsPlaceholder: ["TypeTable"],
     });
   });
@@ -61,14 +60,13 @@ describe("agent-readable generated API reference", () => {
   it("renders useful Markdown without leaking ESTree", async () => {
     const markdown = await llms.renderMagicDocsLlmMarkdown(placeholder);
 
-    assert.match(markdown, /^### ModalProps/);
-    assert.match(
-      markdown,
+    expect(markdown).toMatch(/^### ModalProps/);
+    expect(markdown).toMatch(
       /`duration`: `number \| \\`auto\\`` \(optional, default: 300\)/,
     );
-    assert.match(markdown, /Animation duration\. In milliseconds\./);
-    assert.match(markdown, /`visible`: `boolean` \(required, deprecated\)/);
-    assert.doesNotMatch(markdown, /estree|deliberately huge|Program/);
+    expect(markdown).toMatch(/Animation duration\. In milliseconds\./);
+    expect(markdown).toMatch(/`visible`: `boolean` \(required, deprecated\)/);
+    expect(markdown).not.toMatch(/estree|deliberately huge|Program/);
   });
 
   it("creates a canonical page and prefixes llms.txt links", async () => {
@@ -79,17 +77,17 @@ describe("agent-readable generated API reference", () => {
       processedMarkdown: placeholder,
     });
 
-    assert.match(
-      page,
+    expect(page).toMatch(
       /^# ModalProps \(https:\/\/gstj\.github\.io\/react-native-magic-modal\/types\/ModalProps\)/,
     );
-    assert.match(page, /> The complete modal contract\./);
+    expect(page).toMatch(/> The complete modal contract\./);
 
-    assert.equal(
+    expect(
       llms.prefixMagicDocsLlmLinks(
         site,
         "- [ModalProps](/types/ModalProps)\n- [External](https://example.com)",
       ),
+    ).toBe(
       "- [ModalProps](/react-native-magic-modal/types/ModalProps)\n- [External](https://example.com)",
     );
   });

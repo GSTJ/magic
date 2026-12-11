@@ -28,6 +28,7 @@ import type { Node } from "./stylesheet.ts";
 import {
   defineOxlintRule,
   type EslintRuleModule,
+  fileText,
   type RuleContext,
   type RuleFixer,
 } from "../../rule-api.ts";
@@ -51,6 +52,12 @@ export const noSingleElementStyleArrays: EslintRuleModule = defineOxlintRule({
 
   createChecks(context: RuleContext) {
     return {
+      // The attribute name is matched exactly, and JSX spells it verbatim.
+      before() {
+        const text = fileText(context);
+        return text === undefined || text.includes("style");
+      },
+
       JSXAttribute(node: unknown) {
         const attribute = node as Node;
         if ((attribute.name as Node | undefined)?.name !== "style") return;

@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "clean": "rm -rf .next out .turbo"
+    "clean": "rm -rf .next out"
   },
   "dependencies": {
     "fumadocs-core": "catalog:",

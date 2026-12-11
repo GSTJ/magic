@@ -117,7 +117,7 @@ const missingTargets = subpaths.flatMap((subpath) =>
     .filter(([, target]) => !target || !existsSync(join(packageDir, target)))
     .map(
       ([condition, target]) =>
-        `exports["${subpath}"].${condition} is ${target ?? "missing"}, which does not resolve. Run \`pnpm build\` first.`,
+        `exports["${subpath}"].${condition} is ${target ?? "missing"}, which does not resolve. Run \`bun run build\` first.`,
     ),
 );
 

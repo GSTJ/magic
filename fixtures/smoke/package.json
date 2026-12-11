@@ -5,7 +5,7 @@
   "description": "Deliberately broken files proving the shared config catches what it claims to.",
   "type": "module",
   "scripts": {
-    "test": "node ../../scripts/smoke.mjs"
+    "test": "bun ../../scripts/smoke.mjs"
   },
   "devDependencies": {
     "magic-oxlint-config": "workspace:*",

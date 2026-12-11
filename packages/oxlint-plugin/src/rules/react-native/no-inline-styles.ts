@@ -23,11 +23,13 @@ import { inspect } from "node:util";
 import {
   defineOxlintRule,
   type EslintRuleModule,
+  fileText,
   type RuleContext,
 } from "../../rule-api.ts";
 import {
   collectInlineStyles,
   isStyleAttribute,
+  mayHaveStyleAttribute,
   type StyleFinding,
 } from "./stylesheet.ts";
 
@@ -52,6 +54,7 @@ export const noInlineStyles: EslintRuleModule = defineOxlintRule({
     return {
       before() {
         findings = [];
+        return mayHaveStyleAttribute(fileText(context));
       },
 
       JSXAttribute(node: unknown) {

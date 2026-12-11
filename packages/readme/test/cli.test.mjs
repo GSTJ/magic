@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   mkdtempSync,
@@ -9,7 +9,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
 
 const cli = join(import.meta.dirname, "..", "bin", "magic-readme.mjs");
 
@@ -25,9 +24,9 @@ test("init refuses an existing symlink without overwriting its target", () => {
       encoding: "utf8",
     });
 
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /README\.md already exists/u);
-    assert.equal(readFileSync(sentinel, "utf8"), "keep me\n");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/README\.md already exists/u);
+    expect(readFileSync(sentinel, "utf8")).toBe("keep me\n");
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

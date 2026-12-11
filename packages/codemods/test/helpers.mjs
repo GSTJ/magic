@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -29,6 +29,32 @@ export const run = (command, args, options = {}) => {
   }
 };
 
+/**
+ * `run`, without blocking the event loop — so independent CLI invocations can
+ * overlap under `test.concurrent`. Resolves to the same shape `run` returns
+ * and, like it, never rejects.
+ */
+export const runAsync = (command, args, options = {}) =>
+  new Promise((resolve) => {
+    execFile(
+      command,
+      args,
+      { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...options },
+      (error, stdout, stderr) => {
+        if (error === null) {
+          resolve({ status: 0, stdout, stderr: "" });
+          return;
+        }
+        const exited = typeof error.code === "number";
+        resolve({
+          status: exited ? error.code : 1,
+          stdout: stdout ?? "",
+          stderr: exited ? stderr : stderr || String(error),
+        });
+      },
+    );
+  });
+
 export const git = (cwd, ...args) => run("git", ["-C", cwd, ...args]);
 
 export const makeTempRepo = () => {
@@ -53,5 +79,11 @@ export const commitAll = (root, message) => {
 
 export const cleanup = (dir) => rmSync(dir, { recursive: true, force: true });
 
+/**
+ * The shipped CLI, on the runtime it ships for. `dist/cli.js` carries a
+ * `#!/usr/bin/env node` shebang and the package declares `engines.node`, so the
+ * suite spawns `node` by name rather than `process.execPath` — which is bun when
+ * the suite itself runs under `bun test`.
+ */
 export const magicKebab = (root, ...args) =>
-  run(process.execPath, [cliPath, "--root", root, ...args], { cwd: root });
+  runAsync("node", [cliPath, "--root", root, ...args], { cwd: root });

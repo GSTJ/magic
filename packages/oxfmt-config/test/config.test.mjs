@@ -1,64 +1,162 @@
-import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import {
-  lstatSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { describe, expect, it } from "bun:test";
+import { lstatSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { describe, it } from "node:test";
 
 const require_ = createRequire(import.meta.url);
 
 const packageRoot = join(import.meta.dirname, "..");
-const oxfmtBin = join(
-  dirname(require_.resolve("oxfmt/package.json", { paths: [packageRoot] })),
-  "bin",
-  "oxfmt",
-);
+
+/**
+ * The formatter this repo runs. `bun fmt` reads `.oxfmtrc.json` natively,
+ * import-sort groups included, and starts in a fraction of oxfmt's time, so
+ * every behavioural test below goes through it.
+ */
+const bunFmt = [process.execPath, "fmt", "--no-script"];
+
+/**
+ * The formatter this config is published for. Only the compatibility test at
+ * the bottom of this file spawns it.
+ */
+const oxfmt = () => [
+  join(
+    dirname(require_.resolve("oxfmt/package.json", { paths: [packageRoot] })),
+    "bin",
+    "oxfmt",
+  ),
+];
+
+/**
+ * How many child processes this file keeps alive at once. Tests are
+ * concurrent, so without a cap all twenty in-flight tests spawn together, and
+ * under `bun test --parallel` every worker does that at the same moment.
+ * Measured on a 10-core machine: past roughly 48 live children the spawns
+ * stall long enough to hit the 5s test timeout, while 6 per file costs nothing
+ * against 20 when the file runs alone.
+ */
+const MAX_LIVE_CHILDREN = 6;
+let liveChildren = 0;
+const waitingForSlot = [];
+
+/** Run `task` once one of the child-process slots is free. */
+const withChildSlot = async (task) => {
+  if (liveChildren < MAX_LIVE_CHILDREN) {
+    liveChildren += 1;
+  } else {
+    // The finishing task hands its slot straight over, so the count stays put.
+    await new Promise((resolve) => {
+      waitingForSlot.push(resolve);
+    });
+  }
+  try {
+    return await task();
+  } finally {
+    const next = waitingForSlot.shift();
+    if (next) {
+      next();
+    } else {
+      liveChildren -= 1;
+    }
+  }
+};
+
+/** Spawn `command` in `cwd` and collect what it printed. Never throws on exit code. */
+const spawnAndCollect = (command, cwd) =>
+  withChildSlot(async () => {
+    const child = Bun.spawn(command, {
+      cwd,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    return { stdout, stderr, exitCode };
+  });
+
+/** Spawn a command and collect what it printed. Never throws on exit code. */
+const spawn = async (command, cwd) => {
+  const { stdout, stderr, exitCode } = await spawnAndCollect(command, cwd);
+  return { code: exitCode, stdout, stderr };
+};
+
+/** Spawn a command that is expected to succeed, as `execFileSync` would. */
+const spawnOrThrow = async (command, cwd) => {
+  const result = await spawn(command, cwd);
+  if (result.code !== 0) {
+    throw new Error(
+      `${command.join(" ")} exited ${result.code}:\n${result.stderr}${result.stdout}`,
+    );
+  }
+  return result;
+};
+
+/**
+ * Write `config` and `files` into a throwaway directory, run `formatter`
+ * over `targets` there, and return every file's contents afterwards.
+ */
+const formatFilesUsing = async (formatter, config, files, targets) => {
+  const dir = await mkdtemp(join(tmpdir(), "magic-oxfmt-config-"));
+  try {
+    await Promise.all([
+      writeFile(join(dir, ".oxfmtrc.json"), JSON.stringify(config)),
+      ...Object.entries(files).map(([name, source]) =>
+        writeFile(join(dir, name), source),
+      ),
+    ]);
+
+    await spawnOrThrow([...formatter, ...targets], dir);
+
+    return Object.fromEntries(
+      await Promise.all(
+        Object.keys(files).map(async (name) => [
+          name,
+          await readFile(join(dir, name), "utf8"),
+        ]),
+      ),
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+};
 
 /** Format `source` with a variant and return the result. */
 const format = async (variantName, fileName, source) => {
   const module = await import(join(packageRoot, "dist", "index.js"));
-  const config = module[variantName];
-
-  const dir = mkdtempSync(join(tmpdir(), "magic-oxfmt-config-"));
-  try {
-    writeFileSync(join(dir, ".oxfmtrc.json"), JSON.stringify(config));
-    writeFileSync(join(dir, fileName), source);
-
-    execFileSync(oxfmtBin, [fileName], { cwd: dir, encoding: "utf8" });
-    return readFileSync(join(dir, fileName), "utf8");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const output = await formatFilesUsing(
+    bunFmt,
+    module[variantName],
+    { [fileName]: source },
+    [fileName],
+  );
+  return output[fileName];
 };
 
-describe("house style", () => {
+describe.concurrent("house style", () => {
   it("wraps at 80 columns, not oxfmt's default 100", async () => {
     // 90 columns: fits inside oxfmt's default 100, but not inside our 80. If
     // printWidth were left unset this would come back untouched.
     const source =
       "const x = someFunction(argumentOne, argumentTwo, argumentThree, argumentFour, five);\n";
-    assert.ok(source.trim().length > 80 && source.trim().length < 100);
+    expect(source.trim().length > 80 && source.trim().length < 100).toBe(true);
 
     const output = await format("base", "a.ts", source);
 
-    assert.ok(
+    expect(
       output.includes("\n  argumentOne,"),
       `expected a break at printWidth 80, got:\n${output}`,
-    );
+    ).toBe(true);
   });
 
   it("uses double quotes and semicolons", async () => {
     const output = await format("base", "a.ts", "const x = 'hello'\n");
 
-    assert.equal(output.trim(), 'const x = "hello";');
+    expect(output.trim()).toBe('const x = "hello";');
   });
 
   it("uses trailing commas everywhere", async () => {
@@ -68,11 +166,11 @@ describe("house style", () => {
       "const x = { alphaKey: 1, betaKey: 2, gammaKey: 3, deltaKey: 4, epsilonKey: 5, zetaKey: 6 };\n",
     );
 
-    assert.match(output, /,\n\}/);
+    expect(output).toMatch(/,\n\}/);
   });
 });
 
-describe("import sorting", () => {
+describe.concurrent("import sorting", () => {
   it("puts types first, then react, then expo, then third party, then relative", async () => {
     const output = await format(
       "expo",
@@ -93,7 +191,7 @@ describe("import sorting", () => {
       .filter((line) => line.startsWith("import"))
       .map((line) => line.split('"')[1]);
 
-    assert.deepEqual(order, [
+    expect(order).toStrictEqual([
       "./types",
       "node:fs",
       "react-native",
@@ -126,9 +224,9 @@ describe("import sorting", () => {
       .filter((line) => line.startsWith("import"))
       .map((line) => line.split('"')[1]);
 
-    assert.deepEqual(order, ["zod", "#charlie", "@/bravo", "~/alpha"]);
+    expect(order).toStrictEqual(["zod", "#charlie", "@/bravo", "~/alpha"]);
     // ...and in a separate group, not merged into the external block.
-    assert.match(output, /"zod";\n\n/);
+    expect(output).toMatch(/"zod";\n\n/);
   });
 
   it("does not move side-effect imports", async () => {
@@ -142,20 +240,22 @@ describe("import sorting", () => {
       ].join("\n"),
     );
 
-    assert.ok(
+    expect(
       output.indexOf("react-native-gesture-handler") < output.indexOf("zod"),
       `side-effect import moved:\n${output}`,
-    );
+    ).toBe(true);
   });
 });
 
-describe("variants", () => {
+describe.concurrent("variants", () => {
   it("react-native ignores native build directories", async () => {
     const module = await import(join(packageRoot, "dist", "index.js"));
 
-    assert.ok(module.reactNative.ignorePatterns.includes("**/ios/**"));
-    assert.ok(module.reactNative.ignorePatterns.includes("**/android/**"));
-    assert.ok(!module.base.ignorePatterns.includes("**/ios/**"));
+    expect(module.reactNative.ignorePatterns.includes("**/ios/**")).toBe(true);
+    expect(module.reactNative.ignorePatterns.includes("**/android/**")).toBe(
+      true,
+    );
+    expect(module.base.ignorePatterns.includes("**/ios/**")).toBe(false);
   });
 
   it("every variant leaves a generated CHANGELOG.md alone", async () => {
@@ -174,27 +274,22 @@ describe("variants", () => {
     ].join("");
 
     for (const name of ["base", "react", "reactNative", "next", "expo"]) {
-      assert.ok(
+      expect(
         module[name].ignorePatterns.includes("**/CHANGELOG.md"),
         `${name} does not ignore CHANGELOG.md`,
-      );
+      ).toBe(true);
     }
 
-    const dir = mkdtempSync(join(tmpdir(), "magic-oxfmt-changelog-"));
-    try {
-      writeFileSync(join(dir, ".oxfmtrc.json"), JSON.stringify(module.base));
-      writeFileSync(join(dir, "CHANGELOG.md"), generated);
+    const output = await formatFilesUsing(
+      bunFmt,
+      module.base,
+      { "CHANGELOG.md": generated },
+      ["."],
+    );
 
-      execFileSync(oxfmtBin, ["."], { cwd: dir, encoding: "utf8" });
-
-      assert.equal(
-        readFileSync(join(dir, "CHANGELOG.md"), "utf8"),
-        generated,
-        "oxfmt rewrote CHANGELOG.md",
-      );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    expect(output["CHANGELOG.md"], "the formatter rewrote CHANGELOG.md").toBe(
+      generated,
+    );
   });
 
   it("withoutIgnorePatterns lets a hand-written CHANGELOG.md be formatted", async () => {
@@ -203,92 +298,78 @@ describe("variants", () => {
       "**/CHANGELOG.md",
     ]);
 
-    assert.ok(!config.ignorePatterns.includes("**/CHANGELOG.md"));
-    assert.ok(
+    expect(config.ignorePatterns.includes("**/CHANGELOG.md")).toBe(false);
+    expect(
       config.ignorePatterns.includes("**/node_modules/**"),
       "the rest of the ignore list must survive",
-    );
-    assert.ok(
+    ).toBe(true);
+    expect(
       module.base.ignorePatterns.includes("**/CHANGELOG.md"),
       "the shared config must not be mutated",
+    ).toBe(true);
+
+    // The failure this fixes: with the ignore in place, naming the file
+    // explicitly exits 2 ("Expected at least one target file"), so a release
+    // script that formats its own changelog dies mid-release. A non-zero exit
+    // throws here.
+    const output = await formatFilesUsing(
+      bunFmt,
+      config,
+      { "CHANGELOG.md": "# Changelog\n\n* an entry\n" },
+      ["CHANGELOG.md"],
     );
 
-    const dir = mkdtempSync(join(tmpdir(), "magic-oxfmt-unignore-"));
-    try {
-      writeFileSync(join(dir, ".oxfmtrc.json"), JSON.stringify(config));
-      writeFileSync(join(dir, "CHANGELOG.md"), "# Changelog\n\n* an entry\n");
-
-      // The failure this fixes: with the ignore in place, naming the file
-      // explicitly exits 2 ("Expected at least one target file"), so a release
-      // script that formats its own changelog dies mid-release.
-      execFileSync(oxfmtBin, ["CHANGELOG.md"], { cwd: dir, encoding: "utf8" });
-
-      assert.equal(
-        readFileSync(join(dir, "CHANGELOG.md"), "utf8"),
-        "# Changelog\n\n- an entry\n",
-        "oxfmt should have reformatted the bullet",
-      );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    expect(
+      output["CHANGELOG.md"],
+      "the formatter should have reformatted the bullet",
+    ).toBe("# Changelog\n\n- an entry\n");
   });
 
   it("withoutIgnorePatterns throws on a pattern that is not there", async () => {
     const module = await import(join(packageRoot, "dist", "index.js"));
 
-    assert.throws(
+    expect(
       () => module.withoutIgnorePatterns(module.base, ["CHANGELOG.md"]),
-      /does not ignore/,
       "a near-miss pattern must not silently no-op",
-    );
+    ).toThrow(/does not ignore/);
   });
 
   it("every variant keeps the house style", async () => {
     const module = await import(join(packageRoot, "dist", "index.js"));
 
     for (const name of ["base", "react", "reactNative", "next", "expo"]) {
-      assert.equal(module[name].printWidth, 80, `${name} printWidth`);
-      assert.equal(module[name].singleQuote, false, `${name} singleQuote`);
-      assert.equal(module[name].semi, true, `${name} semi`);
-      assert.equal(module[name].trailingComma, "all", `${name} trailingComma`);
+      expect(module[name].printWidth, `${name} printWidth`).toBe(80);
+      expect(module[name].singleQuote, `${name} singleQuote`).toBe(false);
+      expect(module[name].semi, `${name} semi`).toBe(true);
+      expect(module[name].trailingComma, `${name} trailingComma`).toBe("all");
     }
   });
 });
 
-describe("magic-oxfmt-init", () => {
+describe.concurrent("magic-oxfmt-init", () => {
   const cliBin = join(packageRoot, "dist", "cli.js");
 
   /** Run the bin in a throwaway dir seeded with `files`. Never throws. */
-  const run = (files, args = []) => {
-    const dir = mkdtempSync(join(tmpdir(), "magic-oxfmt-init-"));
+  const run = async (files, args = []) => {
+    const dir = await mkdtemp(join(tmpdir(), "magic-oxfmt-init-"));
     try {
-      for (const [name, body] of Object.entries(files)) {
-        writeFileSync(join(dir, name), body);
-      }
-      try {
-        const stdout = execFileSync(process.execPath, [cliBin, ...args], {
-          cwd: dir,
-          encoding: "utf8",
-        });
-        return { code: 0, stdout, stderr: "", dir };
-      } catch (error) {
-        return {
-          code: error.status,
-          stdout: error.stdout ?? "",
-          stderr: error.stderr ?? "",
-          dir,
-        };
-      }
+      await Promise.all(
+        Object.entries(files).map(([name, body]) =>
+          writeFile(join(dir, name), body),
+        ),
+      );
+      const result = await spawn([process.execPath, cliBin, ...args], dir);
+      return { ...result, dir };
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true });
     }
   };
 
-  it("writes a snapshot in a clean directory", () => {
-    const { code, stdout } = run({});
+  it("writes a snapshot in a clean directory", async () => {
+    const { code, stdout } = await run({});
 
-    assert.equal(code, 0);
-    assert.match(stdout, /wrote base config/);
+    expect(code).toBe(0);
+    expect(stdout).toMatch(/wrote base config/);
   });
 
   // oxfmt accepts exactly one config file per directory. Two present is a hard
@@ -298,69 +379,135 @@ describe("magic-oxfmt-init", () => {
     "oxfmt.config.ts",
     ".oxfmtrc.jsonc",
   ]) {
-    it(`refuses to write .oxfmtrc.json next to ${other}`, () => {
-      const { code, stderr } = run({ [other]: "export default {};\n" });
+    it(`refuses to write .oxfmtrc.json next to ${other}`, async () => {
+      const { code, stderr } = await run({ [other]: "export default {};\n" });
 
-      assert.equal(code, 1);
-      assert.match(stderr, /refusing to write/);
-      assert.match(stderr, new RegExp(other.replaceAll(".", String.raw`\.`)));
+      expect(code).toBe(1);
+      expect(stderr).toMatch(/refusing to write/);
+      expect(stderr).toMatch(new RegExp(other.replaceAll(".", String.raw`\.`)));
     });
 
-    it(`--force does not bypass the ${other} conflict`, () => {
-      const { code, stderr } = run({ [other]: "export default {};\n" }, [
+    it(`--force does not bypass the ${other} conflict`, async () => {
+      const { code, stderr } = await run({ [other]: "export default {};\n" }, [
         "base",
         "--force",
       ]);
 
-      assert.equal(code, 1);
-      assert.match(stderr, /refusing to write/);
+      expect(code).toBe(1);
+      expect(stderr).toMatch(/refusing to write/);
     });
   }
 
-  it("--out lets the snapshot escape the conflict", () => {
-    const { code, stdout } = run(
+  it("--out lets the snapshot escape the conflict", async () => {
+    const { code, stdout } = await run(
       { "oxfmt.config.mts": "export default {};\n" },
       ["base", "--out", "snapshot.json"],
     );
 
-    assert.equal(code, 0);
-    assert.match(stdout, /wrote base config/);
+    expect(code).toBe(0);
+    expect(stdout).toMatch(/wrote base config/);
   });
 
-  it("still guards a plain overwrite, and --force still allows it", () => {
-    const blocked = run({ ".oxfmtrc.json": "{}\n" });
-    assert.equal(blocked.code, 1);
-    assert.match(blocked.stderr, /already exists\. Pass --force/);
+  it("still guards a plain overwrite, and --force still allows it", async () => {
+    const [blocked, forced] = await Promise.all([
+      run({ ".oxfmtrc.json": "{}\n" }),
+      run({ ".oxfmtrc.json": "{}\n" }, ["base", "--force"]),
+    ]);
 
-    const forced = run({ ".oxfmtrc.json": "{}\n" }, ["base", "--force"]);
-    assert.equal(forced.code, 0);
+    expect(blocked.code).toBe(1);
+    expect(blocked.stderr).toMatch(/already exists\. Pass --force/);
+
+    expect(forced.code).toBe(0);
   });
 
-  it("replaces a forced symlink without overwriting its target", () => {
-    const dir = mkdtempSync(join(tmpdir(), "magic-oxfmt-init-"));
+  it("replaces a forced symlink without overwriting its target", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "magic-oxfmt-init-"));
     try {
       const sentinel = join(dir, "sentinel.json");
       const output = join(dir, ".oxfmtrc.json");
       writeFileSync(sentinel, '{"keep":true}\n');
       symlinkSync(sentinel, output);
 
-      const stdout = execFileSync(
-        process.execPath,
-        [cliBin, "base", "--force"],
-        {
-          cwd: dir,
-          encoding: "utf8",
-        },
+      const { stdout } = await spawnOrThrow(
+        [process.execPath, cliBin, "base", "--force"],
+        dir,
       );
-      assert.match(stdout, /wrote base config/);
-      assert.equal(readFileSync(sentinel, "utf8"), '{"keep":true}\n');
-      assert.equal(
-        JSON.parse(readFileSync(output, "utf8")).$schema,
+      expect(stdout).toMatch(/wrote base config/);
+      expect(readFileSync(sentinel, "utf8")).toBe('{"keep":true}\n');
+      expect(JSON.parse(readFileSync(output, "utf8")).$schema).toBe(
         "./node_modules/oxfmt/configuration_schema.json",
       );
-      assert.equal(lstatSync(output).isSymbolicLink(), false);
+      expect(lstatSync(output).isSymbolicLink()).toBe(false);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+/**
+ * Everything above formats with `bun fmt`. The package is published as an
+ * *oxfmt* config, so this runs the real oxfmt binary from node_modules exactly
+ * once, over files that exercise the house style, the custom import groups and
+ * the ignore list, and then holds `bun fmt` to byte-identical output.
+ */
+describe("oxfmt compatibility", () => {
+  it("loads the built config under the real oxfmt binary, and bun fmt agrees with it", async () => {
+    const module = await import(join(packageRoot, "dist", "index.js"));
+
+    const changelog = "# Changelog\n\n* an entry\n";
+    const files = {
+      "style.ts":
+        "const x = someFunction(argumentOne, argumentTwo, argumentThree, argumentFour, 'five')\n",
+      "imports.tsx": [
+        `import { local } from "./local";`,
+        `import axios from "axios";`,
+        `import { Stack } from "expo-router";`,
+        `import type { Foo } from "./types";`,
+        `import { a } from "~/alpha";`,
+        `import { View } from "react-native";`,
+        `import fs from "node:fs";`,
+        "",
+        "export const all = [local, axios, Stack, a, View, fs] as Foo[];",
+        "",
+      ].join("\n"),
+      "CHANGELOG.md": changelog,
+    };
+
+    const [fromOxfmt, fromBun] = await Promise.all([
+      formatFilesUsing(oxfmt(), module.expo, files, ["."]),
+      formatFilesUsing(bunFmt, module.expo, files, ["."]),
+    ]);
+
+    expect(fromOxfmt["style.ts"]).toBe(
+      [
+        "const x = someFunction(",
+        "  argumentOne,",
+        "  argumentTwo,",
+        "  argumentThree,",
+        "  argumentFour,",
+        '  "five",',
+        ");",
+        "",
+      ].join("\n"),
+    );
+    expect(
+      fromOxfmt["imports.tsx"]
+        .split("\n")
+        .filter((line) => line.startsWith("import"))
+        .map((line) => line.split('"')[1]),
+    ).toStrictEqual([
+      "./types",
+      "node:fs",
+      "react-native",
+      "expo-router",
+      "axios",
+      "~/alpha",
+      "./local",
+    ]);
+    expect(fromOxfmt["CHANGELOG.md"], "oxfmt rewrote CHANGELOG.md").toBe(
+      changelog,
+    );
+
+    expect(fromBun).toStrictEqual(fromOxfmt);
   });
 });

@@ -1,0 +1,60 @@
+# Bun reads this for `bun install`. Workspaces, the catalog, overrides and
+# trustedDependencies live in package.json, which cannot hold comments, so the
+# reasons for them are written down here.
+
+[install]
+# magic is the first-party exception to the shared 14-day supply-chain
+# quarantine. Its own dependency updates may resolve immediately; consumers
+# still inherit the 14-day floor from default.json and their workspace policy.
+# In seconds.
+minimumReleaseAge = 0
+
+# package.json "workspaces.catalog"
+#
+# `magic-docs` hands the docs site React components it imported from its own
+# copy of Fumadocs. Two copies means two `FrameworkContext` objects, the app's
+# provider fills neither of the other's, and every `Link` inside MDX silently
+# degrades to a bare `<a>` that Next never prefixes with `basePath`. Matching
+# version strings is not enough, a Renovate bump on one side reopens it, so
+# both sides resolve the same catalog entry.
+
+# package.json "trustedDependencies"
+#
+# Bun runs no dependency lifecycle script unless the package is listed, and an
+# explicit list replaces Bun's built-in default one.
+# - esbuild is listed: packages/video pulls it in through @remotion/cli. Its
+#   postinstall fetches/validates the platform binary; blocked, Remotion's
+#   bundler breaks.
+# - core-js stays off the list: `posthog-js` pulls it in, and its postinstall
+#   script only prints a funding banner.
+
+# package.json "overrides"
+#
+# AJV allows the patched 3.x line, but Dependabot cannot update this transitive
+# lockfile entry on its own. Keep the local toolchain off the vulnerable builds.
+# - cross-spawn 7.1.2: patch Windows batch-file command injection in Remotion's
+#   execa dependency (GHSA-ghv9-86vm-4v8m, GHSA-w3gc-668g-rf8f).
+# - fast-uri 3.1.9: the AJV entry above.
+# - js-yaml 4.3.2: 4.3.1 comes in transitively through @remotion/cli ->
+#   @svgr/core -> cosmiconfig, three levels down from a dep Dependabot won't
+#   reach. 4.3.2 patches the maxTotalMergeKeys CPU-exhaustion bug
+#   (GHSA-2883-xcg3-v3hh).
+# - brace-expansion, postcss-selector-parser, source-map-js, tinypool,
+#   dompurify: transitive only (ts-morph, posthog-js, remotion, tailwind,
+#   oxfmt); Dependabot cannot reach them.
+# - zod 4.6.6, minimatch 11.0.10: patch collection-validation and glob-pattern
+#   resource exhaustion.
+# - ws@8 8.23.0, terser@5 5.51.3: GHSA-37g9-w4hg-h9qr and GHSA-6jpm-p5cq-9q44
+#   affect Remotion tooling.
+
+# pnpm's "packageExtensions" has no Bun equivalent and is gone.
+#
+# `eslint-plugin-safe-jsx@1.3.0`, the version bun.lock is on, declares a
+# required `eslint` peer that nothing ever calls, because the plugin is loaded
+# through the linter's own jsPlugin host. The pnpm stanza marked that peer
+# optional so eslint, and its unpatchable `minimatch@3 -> brace-expansion@1`
+# tail, stayed out of the tree. bun.lock carries the same fact as
+# `optionalPeers: ["eslint"]` on that entry, so a frozen install stays clean.
+# Regenerating the lockfile from scratch loses it. Upstream shipped the fix in
+# `eslint-plugin-safe-jsx@1.3.2`; raising the floor in
+# packages/oxlint-config to that version makes this note deletable.

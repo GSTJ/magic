@@ -3,8 +3,7 @@
  * a fake adapter, because the point is the shape of what reaches the SDK, not
  * the SDK.
  */
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, expect, it } from "bun:test";
 
 import { createClientFacade } from "../dist/index.js";
 
@@ -48,8 +47,8 @@ describe("createClientFacade", () => {
     createClientFacade(adapter).captureError("kaboom");
 
     const [[error]] = calls.captureError;
-    assert.ok(error instanceof Error);
-    assert.equal(error.name, "NonError");
+    expect(error instanceof Error).toBeTruthy();
+    expect(error.name).toBe("NonError");
   });
 
   it("routes distinctId positionally and keeps it out of the properties", () => {
@@ -60,8 +59,8 @@ describe("createClientFacade", () => {
     });
 
     const [[, properties, distinctId]] = calls.captureError;
-    assert.equal(distinctId, "user-9");
-    assert.deepEqual(properties, { route: "/checkout" });
+    expect(distinctId).toBe("user-9");
+    expect(properties).toStrictEqual({ route: "/checkout" });
   });
 
   it("merges defaultContext underneath the call-site context", () => {
@@ -72,7 +71,7 @@ describe("createClientFacade", () => {
 
     client.captureError(new Error("x"), { release: "v2" });
     const [[, errorProperties]] = calls.captureError;
-    assert.deepEqual(errorProperties, {
+    expect(errorProperties).toStrictEqual({
       environment: "production",
       release: "v2",
     });
@@ -84,7 +83,7 @@ describe("createClientFacade", () => {
       cart: { items: 3 },
     });
     const [captured] = calls.capture;
-    assert.deepEqual(captured, ["checkout_started", { "cart.items": 3 }]);
+    expect(captured).toStrictEqual(["checkout_started", { "cart.items": 3 }]);
   });
 
   it("swallows an SDK throw and reports it through onInternalError", () => {
@@ -102,8 +101,8 @@ describe("createClientFacade", () => {
       { onInternalError: (error) => seen.push(error.message) },
     );
 
-    assert.doesNotThrow(() => client.capture("thing"));
-    assert.deepEqual(seen, ["transport exploded"]);
+    expect(() => client.capture("thing")).not.toThrow();
+    expect(seen).toStrictEqual(["transport exploded"]);
   });
 
   it("swallows an async SDK rejection the same way", async () => {
@@ -120,7 +119,7 @@ describe("createClientFacade", () => {
     );
 
     await client.flush();
-    assert.deepEqual(seen, ["flush failed"]);
+    expect(seen).toStrictEqual(["flush failed"]);
   });
 
   it("no-ops reset and register when the adapter has neither", () => {
@@ -132,14 +131,14 @@ describe("createClientFacade", () => {
       shutdown: () => Promise.resolve(),
     });
 
-    assert.doesNotThrow(() => client.reset());
-    assert.doesNotThrow(() => client.register({ environment: "test" }));
+    expect(() => client.reset()).not.toThrow();
+    expect(() => client.register({ environment: "test" })).not.toThrow();
   });
 
   it("reports itself as enabled", () => {
     const { adapter } = recordingAdapter();
     const client = createClientFacade(adapter);
-    assert.equal(client.enabled, true);
-    assert.equal(client.disabledReason, null);
+    expect(client.enabled).toBe(true);
+    expect(client.disabledReason).toBe(null);
   });
 });

@@ -2,10 +2,10 @@ name: 🏷 Release (this repo)
 
 # This repo's own release. It does three things, in this order:
 #
-#   1. runs the full check chain, the same one `pnpm run check` runs locally;
+#   1. runs the full check chain, the same one `bun run check` runs locally;
 #   2. publishes every package in packages/* whose version is not on the
-#      registry yet (`pnpm -r publish` skips the rest on its own — versions are
-#      hand-bumped in the package.json, in the commit that changes the package);
+#      registry yet (versions are hand-bumped in the package.json, in the
+#      commit that changes the package);
 #   3. cuts `vX.Y.Z` from the conventional commits since the last tag and moves
 #      the `vX` tag onto it.
 #
@@ -16,9 +16,15 @@ name: 🏷 Release (this repo)
 # Every package in packages/* has a trusted publisher on npmjs.com naming
 # GSTJ/magic and this file, `self-release.yml`, with no environment. Renaming
 # this file or adding an environment breaks publishing until each package's
-# trusted publisher is updated to match. pnpm 11 does the OIDC exchange inside
-# `pnpm publish` itself (it does not shell out to npm), so the npm on the runner
-# does not matter here.
+# trusted publisher is updated to match.
+#
+# Install, build and checks run on Bun. The publish itself stays on the npm
+# CLI: `bun pm pack` builds each tarball (it rewrites `workspace:` and
+# `catalog:` on the way out), and `npm publish <tarball>` does the OIDC
+# exchange and signs the provenance. `bun publish` is not used because nothing
+# verifies it speaks trusted publishing. The npm that ships with Node 22 is
+# 10.x and trusted publishing needs 11.5.1 or newer, so the publish step
+# installs an exact npm first.
 #
 # It deliberately does not go through the reusable ci.yml. The release checks
 # exercise the composite directly from the working tree.
@@ -64,11 +70,20 @@ jobs:
       # `./` is correct here and only here: this workflow runs in this repo, so
       # the composite under test is the one in the working tree. The reusable
       # workflows cannot do this — see the note in ci.yml.
-      - name: 🏗 Setup Node + pnpm
+      # Node is still installed: `npm view` and `npm publish` below need it.
+      # See the TODO(bun-pin) note in self-ci.yml for why this is `canary`.
+      - name: 🏗 Setup Node + Bun
+        id: setup
         uses: ./.github/actions/setup
+        with:
+          package-manager: bun
+          bun-version: canary
+
+      - name: 🔎 Bun build
+        run: echo "bun ${{ steps.setup.outputs.bun-version }} (${{ steps.setup.outputs.bun-revision }})" >> "$GITHUB_STEP_SUMMARY"
 
       - name: ✅ Check
-        run: pnpm run check
+        run: bun run check
 
       - name: 🧾 Plan the release
         id: plan
@@ -81,6 +96,7 @@ jobs:
         run: |
           set -euo pipefail
           pending=""
+          pending_dirs=""
           for manifest in packages/*/package.json; do
             name=$(node -p "JSON.parse(require('node:fs').readFileSync('$manifest','utf8')).name")
             version=$(node -p "JSON.parse(require('node:fs').readFileSync('$manifest','utf8')).version")
@@ -89,9 +105,11 @@ jobs:
             else
               echo "$name@$version — new"
               pending="${pending:+$pending }$name@$version"
+              pending_dirs="${pending_dirs:+$pending_dirs }$(dirname "$manifest")"
             fi
           done
           echo "pending=$pending" >> "$GITHUB_OUTPUT"
+          echo "pending-dirs=$pending_dirs" >> "$GITHUB_OUTPUT"
 
           if [ -z "$pending" ]; then
             echo "can-publish=skip" >> "$GITHUB_OUTPUT"
@@ -103,27 +121,43 @@ jobs:
       - name: 📦 Publish changed packages
         id: publish
         if: steps.plan.outputs.release == 'true' && steps.registry.outputs.can-publish == 'true' && !inputs.dry-run
+        env:
+          PENDING: ${{ steps.registry.outputs.pending }}
+          PENDING_DIRS: ${{ steps.registry.outputs.pending-dirs }}
         run: |
           set -euo pipefail
-          # pnpm skips any package whose version is already on the registry, so
-          # this is exactly "publish what changed" with no bookkeeping, and it
-          # rewrites the workspace: protocol on the way out.
-          #
-          # No token anywhere: for each package pnpm swaps the run's OIDC token
+          # Trusted publishing needs npm 11.5.1 or newer; Node 22 ships 10.x.
+          npm install --global npm@11.17.0
+
+          # Pack first, all of it, so a package that cannot be packed stops the
+          # run before anything is on the registry. `bun pm pack` rewrites the
+          # workspace: and catalog: protocols to real versions. The check step
+          # already built every dist/, so the prepack rebuild is skipped.
+          tarballs="$(mktemp -d "${RUNNER_TEMP:-/tmp}/magic-publish.XXXXXX")"
+          for dir in $PENDING_DIRS; do
+            (cd "$dir" && bun pm pack --ignore-scripts --destination "$tarballs")
+          done
+
+          for tarball in "$tarballs"/*.tgz; do
+            if tar -xzOf "$tarball" package/package.json | grep -E '"(workspace|catalog):'; then
+              echo "::error::$(basename "$tarball") still holds a workspace: or catalog: version."
+              exit 1
+            fi
+          done
+
+          # No token anywhere: for each tarball npm swaps the run's OIDC token
           # for a short-lived publish token. `--provenance` makes the signed
           # attestation mandatory instead of best effort, so a run that cannot
           # sign fails rather than shipping a version without one.
-          pnpm -r publish --access public --no-git-checks --provenance --report-summary
-          if [ -f pnpm-publish-summary.json ]; then
-            {
-              echo "### Published"
-              echo ""
-              echo '```json'
-              cat pnpm-publish-summary.json
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-            rm -f pnpm-publish-summary.json
-          fi
+          for tarball in "$tarballs"/*.tgz; do
+            npm publish "$tarball" --access public --provenance
+          done
+
+          {
+            echo "### Published"
+            echo ""
+            for entry in $PENDING; do echo "- $entry"; done
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 🏷 Tag, and move the major
         if: steps.plan.outputs.release == 'true' && !inputs.dry-run

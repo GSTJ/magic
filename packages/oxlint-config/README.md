@@ -41,6 +41,9 @@ export { default } from "magic-oxlint-config/react";
 pnpm add -D oxlint magic-oxlint-config
 ```
 
+The presets also load unchanged in Bun's built-in linter: `bun lint` reads the same
+`oxlint.config.mts` or `.oxlintrc.json`. It only exists in Bun canary builds today.
+
 ## Extending
 
 Layer repo-specific rules on top with `extendConfig`:
@@ -201,10 +204,10 @@ dropped in an earlier release, and the printer showed that loss in exactly the s
 the six fields that were fine. `ignorePatterns` is the only field it reports accurately here.
 
 `fixtures/adversarial/extends` in this repo executes all of it (both config shapes, both
-`--print-config` renderings) on every `pnpm run check`, so the paragraphs above stay true or CI
+`--print-config` renderings) on every `bun run check`, so the paragraphs above stay true or CI
 says so.
 
 ## Development
 
-`base.json` and friends are generated. Edit `src/*.ts` and run `pnpm build`. `pnpm test` asserts
+`base.json` and friends are generated. Edit `src/*.ts` and run `bun run build`. `bun run test` asserts
 the JSON mirrors match the JS and that oxlint accepts every variant.

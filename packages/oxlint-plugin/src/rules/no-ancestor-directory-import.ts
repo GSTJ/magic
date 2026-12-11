@@ -1,6 +1,7 @@
 import {
   defineOxlintRule,
   type EslintRuleModule,
+  fileText,
   type RuleContext,
 } from "../rule-api.ts";
 
@@ -81,6 +82,18 @@ const isAncestorIndexSpecifier = (source: string): boolean => {
  * which means resolving the barrel's re-exports — exactly the resolution step
  * that is unavailable here.
  */
+/**
+ * What a file must contain to hold a specifier `isAncestorIndexSpecifier`
+ * accepts. Such a specifier is dots and slashes, optionally followed by an
+ * `index` segment — so in source it is a quote, a run of `.` and `/`, and then
+ * either the closing quote or `index`. The other way to write one is with a
+ * string escape or a Windows separator, hence "any backslash at all".
+ *
+ * Nearly every file fails this, including the ones full of `./sibling`
+ * imports, which is the point: the rule then costs nothing there.
+ */
+const MAY_IMPORT_ANCESTOR = /["'][./]+(?:["']|index)|\\/;
+
 export const noAncestorDirectoryImport: EslintRuleModule = defineOxlintRule({
   meta: {
     type: "problem",
@@ -106,6 +119,11 @@ export const noAncestorDirectoryImport: EslintRuleModule = defineOxlintRule({
     };
 
     return {
+      before() {
+        const text = fileText(context);
+        return text === undefined || MAY_IMPORT_ANCESTOR.test(text);
+      },
+
       ImportDeclaration: check,
       ExportAllDeclaration: check,
       // `export { x } from "."` has a source; a plain `export { x }` does not,

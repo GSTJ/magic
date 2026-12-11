@@ -1,8 +1,8 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
 
 import { registryProblems } from "./validate-registry.mjs";
 
@@ -171,7 +171,7 @@ test("registry validation rejects catalog drift and stale output", () => {
     const problems = registryProblems(directory);
     assert.ok(
       problems.includes(
-        'public/r/registry.json is out of sync with registry.json; run "pnpm dlx shadcn@latest build registry.json --output public/r".',
+        'public/r/registry.json is out of sync with registry.json; run "bunx shadcn@latest build registry.json --output public/r".',
       ),
     );
     assert.ok(
