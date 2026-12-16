@@ -41,6 +41,9 @@ jobs:
     uses: ./.github/workflows/render-media.yml
     with:
       r2-prefix: magic
+      package-manager: bun
+      bun-version: canary
+      render-command: bun run --filter magic-video render:all
     # Named rather than `inherit`: the called workflow declares exactly two
     # secrets, and `inherit` would hand it NPM_TOKEN and everything else too.
     secrets:

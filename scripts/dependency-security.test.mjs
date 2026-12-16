@@ -115,3 +115,22 @@ test("minimatch cache ignores an own __proto__ option", () => {
   assert.equal(minimatch(file, pattern), false);
   assert.equal(minimatch(file, pattern, {}), false);
 });
+
+// GHSA-rfgr-cjwv-66j6 affects both majors used by the media toolchain.
+test("Remotion and Babel bound hostile ranges and preserve normal semver checks", () => {
+  const babel = createRequire(bundler.resolve("@babel/core"));
+  for (const consumer of [cli, babel]) {
+    const semver = consumer("semver");
+    assert.equal(semver.satisfies("1.2.3", "^1.0.0"), true);
+    assert.equal(semver.satisfies("2.0.0", "^1.0.0"), false);
+    const probe = spawnSync(
+      "node",
+      [
+        "-e",
+        `const s=require(${JSON.stringify(consumer.resolve("semver"))}); s.validRange("=".repeat(64000)); s.validRange("v".repeat(64000));`,
+      ],
+      { timeout: 3000 },
+    );
+    assert.equal(probe.status, 0, String(probe.error ?? probe.stderr));
+  }
+});

@@ -27,6 +27,16 @@ name: 🎞️ Render Media
 on:
   workflow_call:
     inputs:
+      package-manager:
+        description: "Package manager used by the caller: pnpm or bun."
+        type: string
+        required: false
+        default: pnpm
+      bun-version:
+        description: "Bun version when package-manager is bun; empty follows the caller manifest."
+        type: string
+        required: false
+        default: ""
       render-command:
         description: "Command that rebuilds media-dir from source."
         type: string
@@ -86,8 +96,8 @@ jobs:
       # freshness story after a re-render. A zone Browser Cache TTL above this
       # wins, whatever this says.
       ASSET_CACHE_CONTROL: "public, max-age=3600"
-      # `pnpm dlx` rather than a dependency: wrangler in a caller's lockfile
-      # would be installed by every `pnpm install --frozen-lockfile` in its CI,
+      # `npm exec` rather than a dependency: wrangler in a caller's lockfile
+      # would be installed by every frozen install in its CI,
       # and this workflow is the only thing in the fleet that needs it.
       WRANGLER_VERSION: 4.119.0
 
@@ -98,8 +108,11 @@ jobs:
       # `$/` loads the action from this reusable workflow's running commit. The
       # action installs with --frozen-lockfile, so there is no separate install
       # step.
-      - name: 🏗 Setup Node + pnpm
+      - name: 🏗 Setup Node + package manager
         uses: $/.github/actions/setup
+        with:
+          package-manager: ${{ inputs.package-manager }}
+          bun-version: ${{ inputs.bun-version }}
 
       # Fail here rather than minutes of rendering later, inside a wrangler
       # stack trace.
@@ -126,7 +139,7 @@ jobs:
           # Cheapest call that proves three things at once: the token
           # authenticates, the account id belongs to it, and it carries R2
           # permissions.
-          if ! pnpm dlx "wrangler@$WRANGLER_VERSION" r2 bucket info "$R2_BUCKET"; then
+          if ! npm exec --yes --package="wrangler@$WRANGLER_VERSION" -- wrangler r2 bucket info "$R2_BUCKET"; then
             echo "::error::Both secrets have values but they cannot read $R2_BUCKET. Check the token has Account > R2 > Edit and that CLOUDFLARE_ACCOUNT_ID owns the bucket."
             exit 1
           fi
@@ -195,7 +208,7 @@ jobs:
           set -euo pipefail
 
           while IFS=$'\t' read -r key file type; do
-            pnpm dlx "wrangler@$WRANGLER_VERSION" r2 object put "$R2_BUCKET/$R2_PREFIX/$key" \
+            npm exec --yes --package="wrangler@$WRANGLER_VERSION" -- wrangler r2 object put "$R2_BUCKET/$R2_PREFIX/$key" \
               --remote \
               --file "$file" \
               --content-type "$type" \
