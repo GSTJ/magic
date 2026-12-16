@@ -281,7 +281,9 @@ describe("magic-kebab --dry-run", () => {
   });
 });
 
-describe.concurrent("magic-kebab options", () => {
+// Each option starts a CLI process. Serialize these cases so the detector
+// comparison can run both CLIs inside its timeout alongside the full check.
+describe("magic-kebab options", () => {
   let root;
   beforeAll(() => {
     root = buildFixtureRepo();
