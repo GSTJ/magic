@@ -16,7 +16,10 @@ if (process.argv[1] === import.meta.filename) {
   const path = join(import.meta.dirname, "..", "CHANGELOG.md");
   writeFileSync(
     path,
-    changelogFor(readFileSync(path, "utf8"), process.env.TAG ?? "", process.env.NOTES ?? ""),
+    changelogFor(
+      readFileSync(path, "utf8"),
+      process.env.TAG ?? "",
+      process.env.NOTES ?? "",
+    ),
   );
 }
-
