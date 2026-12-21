@@ -164,6 +164,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.plan.outputs.tag }}
+          BASE: ${{ steps.plan.outputs.base }}
           MAJOR: ${{ steps.plan.outputs.major }}
           NOTES: ${{ steps.plan.outputs.notes }}
         run: |
@@ -176,10 +177,11 @@ jobs:
             exit 1
           fi
 
+          # The release tag includes its generated changelog. Main stays on the
+          # checked source commit; required branch checks still apply there.
           node scripts/release-changelog.mjs
           git add CHANGELOG.md
           git commit -m "chore(release): $TAG [skip ci] [skip release]"
-          git push origin "HEAD:refs/heads/main"
 
           git tag -a "$TAG" -m "$TAG" -m "$NOTES"
           git push origin "refs/tags/$TAG"
