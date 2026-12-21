@@ -3,6 +3,14 @@
 Versions are per package. This file records rounds, because the packages ship
 together and most of what a consumer needs to know spans more than one of them.
 
+## v2.2.1
+
+- fix: restore Bun media publishing and patch semver range parsing (#59)
+
+## v2.2.0
+
+- feat: speed up Magic checks (#58)
+
 ## v2.1.2
 
 This repo's own release, `self-release.yml`, publishes through npm trusted
@@ -14,6 +22,10 @@ from expiring unused: `magic-codemods@1.1.7`, `magic-docs@1.0.6`,
 `magic-oxlint-config@3.0.1`, `magic-oxlint-plugin@1.2.5`,
 `magic-readmes@1.0.4`, `magic-theme@0.4.5`, `magic-tsconfig@1.2.5` and
 `magic-video@1.0.3`. Nothing to do in consumers.
+
+## v2.1.1
+
+- fix(security): bump cross-spawn to 7.1.2 for GHSA-w3gc-668g-rf8f (#56)
 
 ## v2.1.0
 
@@ -30,6 +42,22 @@ repo and your own workflow filename (npm matches the caller, not
 `GSTJ/magic`'s file), set `npm: { skipChecks: true }` in the release-it config,
 keep `id-token: write`, then drop the `NPM_TOKEN` secret from the call.
 
+## v2.0.10
+
+- fix(security): force patched dompurify 3.5.0 (#53)
+
+## v2.0.9
+
+- ci: lint PR titles on pull_request instead of pull_request_target (#54)
+
+## v2.0.8
+
+- fix(security): patch glob and rendering tool vulnerabilities (#52)
+
+## v2.0.7
+
+- fix: patch cross-spawn command injection (#51)
+
 ## v2.0.6
 
 Updated the docs site to Next.js 16.4.5 to address the November security
@@ -42,6 +70,22 @@ Patched the docs site's Next.js dependency and the workspace's fast-uri,
 DOMPurify, Zod, and minimatch resolutions. This addresses the reported code
 execution, cross-site scripting, URI handling, and resource exhaustion
 advisories. Package versions stay unchanged.
+
+## v2.0.4
+
+- fix(deps): bump next from 16.3.6 to 16.3.8 (#47)
+
+## v2.0.3
+
+- fix(security): force patched brace-expansion, dompurify and friends (#46)
+
+## v2.0.2
+
+- fix(deps): bump next from 16.3.3 to 16.3.6 (#45)
+
+## v2.0.1
+
+- docs: surface breaking changes in release notes and backfill the changelog (#44)
 
 ## v2.0.0
 
@@ -1311,3 +1355,4 @@ mechanism, and the pnpm 11 notes (`onlyBuiltDependencies` → `allowBuilds`,
 - `unicorn/explicit-length-check` rewrites `data.size ? …` to `data.size > 0 ? …`
   on any property named `size`, assuming Set/Map. `tsc` catches it afterwards,
   but only by luck.
+
