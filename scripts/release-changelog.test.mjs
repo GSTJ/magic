@@ -98,7 +98,7 @@ test("tag-only release changes only CHANGELOG and leaves the protected source re
   try {
     mkdirSync(join(root, "scripts"));
     copyFileSync(
-      new URL("./release-changelog.mjs", import.meta.url),
+      new URL("release-changelog.mjs", import.meta.url),
       join(root, "scripts/release-changelog.mjs"),
     );
     writeFileSync(
