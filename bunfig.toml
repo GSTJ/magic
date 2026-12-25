@@ -39,9 +39,12 @@ minimumReleaseAge = 0
 #   @svgr/core -> cosmiconfig, three levels down from a dep Dependabot won't
 #   reach. 4.3.2 patches the maxTotalMergeKeys CPU-exhaustion bug
 #   (GHSA-2883-xcg3-v3hh).
-# - brace-expansion, postcss-selector-parser, source-map-js, tinypool,
-#   dompurify: transitive only (ts-morph, posthog-js, remotion, tailwind,
-#   oxfmt); Dependabot cannot reach them.
+# - parse5 8.1.1: fix HTML parsing in the docs (GHSA-wp8c-jm64-5g84).
+# - postcss-selector-parser 7.1.8: fix selector parsing in Remotion's CSS
+#   loader (GHSA-67xj-gfww-g738).
+# - brace-expansion, source-map-js, tinypool, dompurify: transitive only
+#   (ts-morph, posthog-js, remotion, tailwind, oxfmt). Dependabot cannot
+#   reach them.
 # - zod 4.6.6, minimatch 11.0.10: patch collection-validation and glob-pattern
 #   resource exhaustion.
 # - ws@8 8.23.0, terser@5 5.51.3: GHSA-37g9-w4hg-h9qr and GHSA-6jpm-p5cq-9q44
