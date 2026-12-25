@@ -3,6 +3,14 @@
 Versions are per package. This file records rounds, because the packages ship
 together and most of what a consumer needs to know spans more than one of them.
 
+## v2.2.3
+
+- fix(deps): patch HTML and CSS parsers in docs and media builds (#61)
+
+## v2.2.2
+
+- fix(release): keep changelog aligned with tags and release notes (#60)
+
 ## v2.2.1
 
 - fix: restore Bun media publishing and patch semver range parsing (#59)
